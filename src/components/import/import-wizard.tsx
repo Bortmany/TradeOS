@@ -6,6 +6,7 @@ import { UploadCloud, FileText, CheckCircle2, AlertTriangle, Download } from "lu
 import { SIDES, EMOTIONS } from "@/lib/types";
 import { accountStatusLabel } from "@/lib/account-display";
 import { cn } from "@/lib/utils";
+import { TRADE_FUTURE_ERROR } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -561,6 +562,13 @@ function CsvImport({
 // Manual Entry
 // --------------------------------------------------------------------------
 
+/** "2026-11-29T14:05" — this minute in the browser's clock, as a datetime-local value. */
+function localMinuteNow(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
   const router = useRouter();
   const empty = {
@@ -593,10 +601,24 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
     setDone(false);
   }
 
+  // The latest time the pickers allow: this minute, in the trader's own clock.
+  // Set after mount (not during render) so server and browser HTML agree, and
+  // refreshed when a picker gets focus so a form left open stays current.
+  const [maxTime, setMaxTime] = React.useState<string | undefined>(undefined);
+  const refreshMaxTime = React.useCallback(() => setMaxTime(localMinuteNow()), []);
+  React.useEffect(refreshMaxTime, [refreshMaxTime]);
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setDone(false);
+    // Refuse a future date here too (the server also refuses it), so the
+    // trader sees what to fix before anything is sent.
+    const now = localMinuteNow();
+    if (form.entryTime.slice(0, 16) > now || (form.exitTime && form.exitTime.slice(0, 16) > now)) {
+      setError(TRADE_FUTURE_ERROR);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch("/api/trades", {
@@ -754,6 +776,8 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
                 id="m-entrytime"
                 type="datetime-local"
                 value={form.entryTime}
+                max={maxTime}
+                onFocus={refreshMaxTime}
                 onChange={(e) => set("entryTime", e.target.value)}
                 required
               />
@@ -765,6 +789,8 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
                 id="m-exittime"
                 type="datetime-local"
                 value={form.exitTime}
+                max={maxTime}
+                onFocus={refreshMaxTime}
                 onChange={(e) => set("exitTime", e.target.value)}
               />
             </div>

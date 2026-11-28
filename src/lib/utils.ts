@@ -247,15 +247,22 @@ function dateFromParts(p: Record<string, string>, style: DateStyle): string {
 }
 
 /**
- * "Sep 15, 9:45 AM ET" — an instant printed in the trader's zone with its
+ * "Sep 15, 9:45 AM ET" (or "Sep 15, 2026, 9:45 AM ET" with `withYear`) — an instant printed in the trader's zone with its
  * label. `timeZone` is required: nothing ever falls back to the machine zone.
  */
-export function formatDateTime(d: Date | string, timeZone: string): string {
+export function formatDateTime(
+  d: Date | string,
+  timeZone: string,
+  opts: { withYear?: boolean } = {}
+): string {
   const date = toDate(d);
   if (isNaN(date.getTime())) return "—";
   const tz = resolveTimeZone(timeZone);
   const p = zoneParts(date, tz);
-  return `${p.month} ${p.day}, ${p.hour}:${p.minute}${NBSP}${p.dayPeriod}${NBSP}${timeZoneLabel(tz, date)}`;
+  // `withYear` → "Sep 15, 2026, 9:45 AM ET": used where trades from different
+  // years sit side by side (the journal), so an old or mistyped year is visible.
+  const day = opts.withYear ? `${p.month} ${p.day}, ${p.year}` : `${p.month} ${p.day}`;
+  return `${day}, ${p.hour}:${p.minute}${NBSP}${p.dayPeriod}${NBSP}${timeZoneLabel(tz, date)}`;
 }
 
 /** "9:45 AM ET" — just the time of day, in the trader's zone, with its label. */

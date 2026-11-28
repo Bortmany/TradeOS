@@ -243,7 +243,9 @@ export function TradeChecklist({ tradeId, demo = false }: { tradeId: string; dem
           ) : (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">No checklist on this trade.</p>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              {/* Wraps: in the narrow right column of the trade page the two
+                  buttons stack instead of running past the card's edge. */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <Button type="button" variant="secondary" size="lg" onClick={() => setFillOpen(true)}>
                   <ListChecks />
                   Fill one in now

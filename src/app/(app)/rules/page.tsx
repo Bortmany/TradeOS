@@ -213,12 +213,15 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
         {RULE_TYPE_LABELS[rule.type]}
       </Badge>
 
-      <div className="min-w-0 flex-1">
+      {/* The name keeps at least 12rem: when the row is too narrow for it, the
+          severity, weight and pass/fail move to the next line instead of the
+          name being squeezed down to a letter. Long names and summaries wrap. */}
+      <div className="min-w-[12rem] flex-1 basis-48">
         <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium">{rule.name}</p>
-          {!rule.isActive && <Badge variant="secondary">Off</Badge>}
+          <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{rule.name}</p>
+          {!rule.isActive && <Badge variant="secondary" className="shrink-0">Off</Badge>}
         </div>
-        <p className="truncate text-2xs text-muted-foreground">{rule.summary}</p>
+        <p className="text-2xs text-muted-foreground [overflow-wrap:anywhere]">{rule.summary}</p>
       </div>
 
       <SeverityBadge severity={rule.severity} />
@@ -267,7 +270,7 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
 function SeverityBadge({ severity }: { severity: string }) {
   const variant =
     severity === "high" ? "loss" : severity === "medium" ? "warning" : "secondary";
-  return <Badge variant={variant}>{severity}</Badge>;
+  return <Badge variant={variant} className="shrink-0">{severity}</Badge>;
 }
 
 function scopeLabel(scope: string, scopeValue: string | null): string {

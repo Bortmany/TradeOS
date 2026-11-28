@@ -137,15 +137,17 @@ export function JournalList({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-baseline gap-2">
-                      <span className="font-medium">{t.symbol}</span>
+                      {/* A long symbol (up to 40 characters) breaks onto a
+                          second line instead of pushing the card wider. */}
+                      <span className="min-w-0 break-all font-medium">{t.symbol}</span>
                       <span
-                        className={`text-2xs font-semibold uppercase tracking-wide ${
+                        className={`shrink-0 text-2xs font-semibold uppercase tracking-wide ${
                           t.side === "long" ? "text-profit" : "text-loss"
                         }`}
                       >
                         {t.side}
                       </span>
-                      <span className={`ml-auto tabular font-medium ${pnlColor(t.pnl)}`}>
+                      <span className={`ml-auto shrink-0 whitespace-nowrap tabular font-medium ${pnlColor(t.pnl)}`}>
                         {open ? "—" : formatCurrency(t.pnl, { sign: true })}
                       </span>
                     </div>
@@ -153,7 +155,7 @@ export function JournalList({
                       {/* Each segment is unbreakable, so a wrap only ever
                           happens at the "·" between them. */}
                       <span className="inline-block whitespace-nowrap">
-                        {formatDateTime(t.entryTime, tz)}
+                        {formatDateTime(t.entryTime, tz, { withYear: true })}
                       </span>
                       <span className="mx-1.5 text-muted-foreground/50">·</span>
                       <span className="inline-block whitespace-nowrap">
@@ -168,7 +170,7 @@ export function JournalList({
                     </p>
                     {/* Stacked on a phone the numbers lose their column headers,
                         so each chip carries its own label. */}
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {score == null ? (
                         <span
                           role="img"
@@ -198,7 +200,7 @@ export function JournalList({
                         </span>
                       )}
                       {t.strategyTag && (
-                        <Badge variant="secondary" className="normal-case tracking-normal">
+                        <Badge variant="secondary" className="min-w-0 max-w-full break-words normal-case tracking-normal [overflow-wrap:anywhere]">
                           {t.strategyTag}
                         </Badge>
                       )}
@@ -251,9 +253,9 @@ export function JournalList({
                           className="absolute inset-0 z-10"
                           aria-label={`Open ${t.symbol} trade`}
                         />
-                        {formatDateTime(t.entryTime, tz)}
+                        {formatDateTime(t.entryTime, tz, { withYear: true })}
                       </TableCell>
-                      <TableCell className="font-medium">{t.symbol}</TableCell>
+                      <TableCell className="max-w-[10rem] break-all font-medium">{t.symbol}</TableCell>
                       <TableCell>
                         <span
                           className={`text-2xs font-semibold uppercase tracking-wide ${
@@ -289,7 +291,7 @@ export function JournalList({
                       </TableCell>
                       <TableCell>
                         {t.strategyTag ? (
-                          <Badge variant="secondary" className="normal-case tracking-normal">
+                          <Badge variant="secondary" className="max-w-[12rem] normal-case tracking-normal [overflow-wrap:anywhere]">
                             {t.strategyTag}
                           </Badge>
                         ) : (

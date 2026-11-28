@@ -13,6 +13,11 @@ at the boundary.
 The canonical trade shape passed to pure functions is `TradeRecord` (in
 `types.ts`). Open trades have `exitTime === null` / `exitPrice === null` and are
 excluded from realized-P&L math. `pnl` is realized, net of fees.
+Manual entry (`POST /api/trades`) and CSV import (`TradeCollector.add`) refuse
+a trade whose exit is before its entry (`isValidTradeTimeOrder`) or whose entry
+or exit is more than one day after now (`isNotFutureTrade` in `validation.ts`;
+the day of slack covers zone-less clock times read as UTC). Broker syncs are not
+filtered.
 `TradeRecord` (and the normalized import shape) carry an optional
 `assetClass?: "futures" | "forex" | "cfd" | null` (`ASSET_CLASSES` in `types.ts`;
 stored as the plain-string column `Trade.assetClass`). `null`/absent means
