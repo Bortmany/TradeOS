@@ -15,14 +15,14 @@ export default function LegalLayout({
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border">
-        <div className="container flex h-14 items-center justify-between">
+        <div className="container flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Activity className="h-4 w-4" strokeWidth={2.5} />
             </div>
             <span className="font-semibold tracking-tight">TradeOS</span>
           </Link>
-          <nav className="flex items-center gap-5 text-sm text-muted-foreground">
+          <nav className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground sm:gap-x-5">
             <Link href="/terms" className="hover:text-foreground">Terms</Link>
             <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
             <Link href="/refunds" className="hover:text-foreground">Refunds</Link>

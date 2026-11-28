@@ -164,16 +164,16 @@ export function ScoreMeter({
   const color =
     score >= 80 ? "bg-score-high" : score >= 60 ? "bg-score-mid" : "bg-score-low";
   return (
-    <div title={detail}>
+    <div title={detail} className="min-w-0">
       {/* Compact tiles on a phone stack the label above the figure so neither is
           cut ("RULE ADH…") or wrapped over three lines ("Not scored yet"). */}
       <div
         className={cn(
           "gap-2",
-          compact ? "flex flex-col items-start gap-0.5 sm:flex-row sm:items-baseline sm:justify-between" : "flex items-baseline justify-between"
+          compact ? "flex flex-col items-start gap-0.5 lg:flex-row lg:items-baseline lg:justify-between" : "flex items-baseline justify-between"
         )}
       >
-        <span className={cn(compact ? "text-2xs uppercase leading-tight tracking-wide text-muted-foreground" : "truncate text-sm")}>
+        <span className={cn(compact ? "min-w-0 text-2xs uppercase leading-tight tracking-wide text-muted-foreground" : "truncate text-sm")}>
           {label}
         </span>
         {unscored ? (
@@ -192,7 +192,7 @@ export function ScoreMeter({
         )}
       </div>
       {detail && (
-        <p className="mt-1 text-2xs leading-snug text-muted-foreground">{detail}</p>
+        <p className="mt-1 break-words text-2xs leading-snug text-muted-foreground">{detail}</p>
       )}
     </div>
   );

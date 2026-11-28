@@ -20,13 +20,14 @@ const Stat = React.forwardRef<HTMLDivElement, StatProps>(
     { label, value, delta, hint, accent = "neutral", className, ...props },
     ref
   ) => (
-    <div ref={ref} className={cn("flex flex-col gap-1", className)} {...props}>
+    <div ref={ref} className={cn("flex min-w-0 flex-col gap-1", className)} {...props}>
       <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
       <span
         className={cn(
-          "tabular text-2xl font-semibold leading-tight",
+          // One size down on phones so money figures fit a two-up grid.
+          "break-words tabular text-lg font-semibold leading-tight sm:text-2xl",
           accentMap[accent]
         )}
       >
