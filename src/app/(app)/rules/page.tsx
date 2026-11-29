@@ -137,8 +137,9 @@ export default async function RulesPage() {
               <Card key={book.id} className={cn(!book.isActive && "opacity-70")}>
                 <CardHeader className="flex-row items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <CardTitle className="truncate">{book.name}</CardTitle>
+                    {/* The name wraps instead of being cut ("SWEEP A Mor…") on a phone. */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="min-w-0 break-words">{book.name}</CardTitle>
                       <Badge variant={book.isActive ? "profit" : "secondary"}>
                         {book.isActive ? "Active" : "Paused"}
                       </Badge>

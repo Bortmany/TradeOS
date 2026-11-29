@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowRight, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -192,7 +193,16 @@ export function ScoreMeter({
         )}
       </div>
       {detail && (
-        <p className="mt-1 break-words text-2xs leading-snug text-muted-foreground">{detail}</p>
+        <p className="mt-1 break-words text-2xs leading-snug text-muted-foreground">
+          {/* A line break is allowed after a "/" between words, so
+              "revenge/fomo/greedy" wraps there instead of mid-word. */}
+          {detail.split(/(?<=\/)(?=[A-Za-z])/).map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && <wbr />}
+              {part}
+            </Fragment>
+          ))}
+        </p>
       )}
     </div>
   );

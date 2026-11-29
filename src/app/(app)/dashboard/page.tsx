@@ -168,7 +168,9 @@ export default async function DashboardPage({
                 : `Not scored yet · ${m.tradeCount} ${m.tradeCount === 1 ? "trade" : "trades"} imported`}
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-4 sm:grid-cols-4">
+          {/* Two columns while the side menu squeezes the page (768–1023 px),
+              so each "why" line has room to wrap at whole words. */}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-4 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
             {data.discipline.breakdown.map((b) => (
               <ScoreMeter
                 key={b.label}
