@@ -129,8 +129,10 @@ export function TradeEditor({
       const res = await fetch(`/api/trades/${tradeId}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error ?? "Delete failed.");
-      router.push("/journal");
-      router.refresh();
+      // Straight to the journal (a fresh, dynamic page). No refresh() here:
+      // refreshing re-rendered this deleted trade's page first and flashed
+      // "Page not found". replace() also keeps Back off the deleted trade.
+      router.replace("/journal");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed.");
       setDeleting(false);

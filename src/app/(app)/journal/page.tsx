@@ -113,7 +113,7 @@ export default async function JournalPage({
         // Keyed by the filters: any filter change starts again from the newest.
         <JournalList
           key={filterQuery}
-          initialRows={page.rows.map(toJournalRow)}
+          initialRows={page.rows.map((t) => toJournalRow(t))}
           initialCursor={page.nextCursor}
           total={total}
           filterQuery={filterQuery}

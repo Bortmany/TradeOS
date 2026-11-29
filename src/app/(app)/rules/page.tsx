@@ -21,7 +21,7 @@ import {
   AddRuleButton,
   RuleRowActions,
 } from "@/components/rules/rule-manager";
-import { cn } from "@/lib/utils";
+import { cn, wrapClass } from "@/lib/utils";
 
 // Score-band text color — same >=80 / 60-79 / <60 bands as the dashboard's
 // ScoreRing/ScoreMeter, using the shared --score-* tokens.
@@ -220,10 +220,10 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
           name being squeezed down to a letter. Long names and summaries wrap. */}
       <div className="min-w-[12rem] flex-1 basis-48">
         <div className="flex items-center gap-2">
-          <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{rule.name}</p>
+          <p className={`min-w-0 text-sm font-medium ${wrapClass(rule.name)}`}>{rule.name}</p>
           {!rule.isActive && <Badge variant="secondary" className="shrink-0">Off</Badge>}
         </div>
-        <p className="text-2xs text-muted-foreground [overflow-wrap:anywhere]">{rule.summary}</p>
+        <p className={`text-2xs text-muted-foreground ${wrapClass(rule.summary)}`}>{rule.summary}</p>
       </div>
 
       <SeverityBadge severity={rule.severity} />

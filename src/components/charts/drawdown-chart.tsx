@@ -10,7 +10,7 @@ import {
   CartesianGrid,
   ReferenceLine,
 } from "recharts";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
+import { axisDateStyle, formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { useTimeZone } from "@/components/time-zone-provider";
 
 interface Props {
@@ -37,10 +37,12 @@ export function DrawdownChart({ data, height = 240 }: Props) {
     );
   }
 
+  // Show the year on the axis once the range crosses one.
+  const axisStyle = axisDateStyle(data.map((p) => new Date(p.time * 1000)), tz);
   const chartData = data.map((p) => ({
     time: p.time,
     value: -Math.abs(p.drawdown), // negative-going
-    label: formatDate(new Date(p.time * 1000), tz, "short"),
+    label: formatDate(new Date(p.time * 1000), tz, axisStyle),
     when: formatDateTime(new Date(p.time * 1000), tz),
   }));
 

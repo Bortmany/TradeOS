@@ -27,3 +27,16 @@ export function drawdownTile(maxDrawdown: number, maxDrawdownPct: number): Drawd
   }
   return { value: dollars, hint: "biggest fall from your best profit" };
 }
+
+/**
+ * The small caption under the analytics Drawdown card's dollar figure. Same
+ * rule as the dashboard tile: the share of peak profit is only printed while it
+ * is a real 0-100% share; past that ("599.7%") it says what the figure is.
+ */
+export function drawdownCaption(maxDrawdown: number, maxDrawdownPct: number): string {
+  if (!(maxDrawdown > 0)) return "No fall yet";
+  if (Number.isFinite(maxDrawdownPct) && maxDrawdownPct > 0 && maxDrawdownPct <= 1) {
+    return `Max · ${formatPercent(maxDrawdownPct)} of peak profit`;
+  }
+  return "Max fall from best profit";
+}

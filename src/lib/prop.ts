@@ -6,6 +6,7 @@
 
 import "server-only";
 import { prisma } from "@/lib/db";
+import { notFutureTradeWhere } from "@/lib/countable-trades";
 import type { PropFirm, DrawdownType } from "@/lib/types";
 import { computeLimitFigures } from "@/lib/risk/limits";
 import {
@@ -215,7 +216,7 @@ export async function getPropStatus(userId: string): Promise<PropStatus[]> {
 
   for (const p of props) {
     const trades = await prisma.trade.findMany({
-      where: { userId, accountId: p.accountId, exitTime: { not: null } },
+      where: { userId, accountId: p.accountId, exitTime: { not: null }, AND: [notFutureTradeWhere(now)] },
       orderBy: { exitTime: "asc" },
     });
 

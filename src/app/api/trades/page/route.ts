@@ -67,7 +67,7 @@ export const GET = withUser(async (user, req: Request) => {
     });
     return NextResponse.json({
       ok: true,
-      rows: page.rows.map(toJournalRow),
+      rows: page.rows.map((t) => toJournalRow(t)),
       nextCursor: page.nextCursor,
       total: page.total,
     });

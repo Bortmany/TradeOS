@@ -17,7 +17,12 @@ Manual entry (`POST /api/trades`) and CSV import (`TradeCollector.add`) refuse
 a trade whose exit is before its entry (`isValidTradeTimeOrder`) or whose entry
 or exit is more than one day after now (`isNotFutureTrade` in `validation.ts`;
 the day of slack covers zone-less clock times read as UTC). Broker syncs are not
-filtered.
+filtered. Trades already stored with such a future date (saved before the
+guard) are kept and listed in the journal, flagged `futureDated` on
+`JournalRow`, but are never counted: `getTrades` (stats, equity curve,
+reports, discipline score, AI context), prop status, alerts and the live
+poller's closed-P&L sum all filter with `notFutureTradeWhere` in
+`src/lib/countable-trades.ts` (same one-day slack).
 `TradeRecord` (and the normalized import shape) carry an optional
 `assetClass?: "futures" | "forex" | "cfd" | null` (`ASSET_CLASSES` in `types.ts`;
 stored as the plain-string column `Trade.assetClass`). `null`/absent means

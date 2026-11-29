@@ -3,18 +3,20 @@
 // The journal's trade list plus its "Load older trades" footer.
 //
 // The server page renders the first page (50 newest trades for the current
-// filters) straight into this component. Page size by screen:
-//   - Laptop (sm and up) shows all 50 and each press fetches 50 more.
-//   - Phone shows the first 25 of those same rows (the phone card list simply
-//     renders fewer), so there is no second request and no layout jump after
-//     the page appears. A press first reveals rows already loaded, then
-//     fetches 25 at a time.
+// filters) straight into this component. Layout and page size by screen:
+//   - Wide laptop (xl, 1280 px and up) shows the full table: all 50 rows, and
+//     each press fetches 50 more.
+//   - Phones, tablets and small laptops show stacked trade cards — the table's
+//     nine columns don't fit a narrower card without hiding some behind a
+//     sideways scroll. The cards show the first 25 of those same rows, so
+//     there is no second request and no layout jump after the page appears. A
+//     press first reveals rows already loaded, then fetches 25 at a time.
 // The server caps every page at 100. Changing a filter remounts this component
 // (the page keys it by the filters), so paging restarts from the newest trade.
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,7 +30,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useTimeZone } from "@/components/time-zone-provider";
-import { formatCurrency, formatNumber, formatDateTime, pnlColor } from "@/lib/utils";
+import {
+  LONG_WORD,
+  formatCurrency,
+  formatNumber,
+  formatDateTime,
+  pnlColor,
+  wrapClass,
+} from "@/lib/utils";
 import { formatLots, formatPrice } from "@/lib/instruments/format";
 import {
   JOURNAL_PAGE_SIZE,
@@ -43,9 +52,22 @@ function scoreChipClass(score: number): string {
   return "bg-score-low/15 text-score-low";
 }
 
-/** Matches Tailwind's `sm` breakpoint — below it the journal shows phone cards. */
-function isPhone(): boolean {
-  return typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
+/** Matches Tailwind's `xl` breakpoint — below it the journal shows trade cards. */
+function isCardLayout(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(max-width: 1279px)").matches;
+}
+
+/** Shown on a trade dated in the future: it stays listed but counts nowhere. */
+function FutureFlag() {
+  return (
+    <span
+      title="Dated in the future — left out of your stats, equity curve, reports and prop progress. Open it to delete it."
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-warning-muted px-1.5 py-0.5 text-2xs font-semibold text-warning"
+    >
+      <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+      Future date — not counted
+    </span>
+  );
 }
 
 function plural(n: number): string {
@@ -79,7 +101,7 @@ export function JournalList({
 
   async function loadOlder() {
     if (busy.current) return; // double-press guard: pages never duplicate
-    const phone = isPhone();
+    const phone = isCardLayout();
     const step = phone ? JOURNAL_PHONE_PAGE_SIZE : JOURNAL_PAGE_SIZE;
 
     // Phone: rows already loaded but not yet shown come first — no request.
@@ -122,8 +144,8 @@ export function JournalList({
     <div className="space-y-4">
       <Card>
         <CardContent className="p-0">
-          {/* Phone layout: stacked trade cards — one clear tap target each. */}
-          <div className="sm:hidden">
+          {/* Below xl: stacked trade cards — one clear tap target each. */}
+          <div className="xl:hidden">
             {phoneRows.map((t) => {
               const open = t.exitTime === null || t.exitPrice === null;
               const score = t.complianceScore;
@@ -137,9 +159,9 @@ export function JournalList({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-baseline gap-2">
-                      {/* A long symbol (up to 40 characters) breaks onto a
-                          second line instead of pushing the card wider. */}
-                      <span className="min-w-0 break-all font-medium">{t.symbol}</span>
+                      {/* Ordinary symbols stay whole; only a very long one
+                          (up to 40 characters) breaks onto a second line. */}
+                      <span className={`min-w-0 font-medium ${wrapClass(t.symbol)}`}>{t.symbol}</span>
                       <span
                         className={`shrink-0 text-2xs font-semibold uppercase tracking-wide ${
                           t.side === "long" ? "text-profit" : "text-loss"
@@ -171,6 +193,7 @@ export function JournalList({
                     {/* Stacked on a phone the numbers lose their column headers,
                         so each chip carries its own label. */}
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      {t.futureDated && <FutureFlag />}
                       {score == null ? (
                         <span
                           role="img"
@@ -200,7 +223,7 @@ export function JournalList({
                         </span>
                       )}
                       {t.strategyTag && (
-                        <Badge variant="secondary" className="min-w-0 max-w-full break-words normal-case tracking-normal [overflow-wrap:anywhere]">
+                        <Badge variant="secondary" className={`min-w-0 max-w-full normal-case tracking-normal ${wrapClass(t.strategyTag)}`}>
                           {t.strategyTag}
                         </Badge>
                       )}
@@ -223,14 +246,14 @@ export function JournalList({
               ))}
           </div>
 
-          {/* sm and up: the full 10-column table. */}
-          <div className="hidden sm:block">
+          {/* xl and up: the full table. Side sits under the symbol so every
+              column fits the card at 1280 px without a sideways scroll. */}
+          <div className="hidden xl:block">
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Date</TableHead>
                   <TableHead>Symbol</TableHead>
-                  <TableHead>Side</TableHead>
                   <TableHead className="text-right">Qty</TableHead>
                   <TableHead className="text-right">Entry → Exit</TableHead>
                   <TableHead className="text-right">Net P&amp;L</TableHead>
@@ -254,11 +277,22 @@ export function JournalList({
                           aria-label={`Open ${t.symbol} trade`}
                         />
                         {formatDateTime(t.entryTime, tz, { withYear: true })}
+                        {t.futureDated && (
+                          <div className="mt-1">
+                            <FutureFlag />
+                          </div>
+                        )}
                       </TableCell>
-                      <TableCell className="max-w-[10rem] break-all font-medium">{t.symbol}</TableCell>
-                      <TableCell>
+                      {/* Ordinary symbols stay on one line; only a very long
+                          unbroken one wraps inside its 10rem column. */}
+                      <TableCell
+                        className={`font-medium ${
+                          t.symbol.length > LONG_WORD ? "max-w-[10rem] [overflow-wrap:anywhere]" : "whitespace-nowrap"
+                        }`}
+                      >
+                        {t.symbol}
                         <span
-                          className={`text-2xs font-semibold uppercase tracking-wide ${
+                          className={`block text-2xs font-semibold uppercase tracking-wide ${
                             t.side === "long" ? "text-profit" : "text-loss"
                           }`}
                         >
@@ -275,7 +309,7 @@ export function JournalList({
                           formatPrice(t.exitPrice as number, t.symbol, t.assetClass)
                         )}
                       </TableCell>
-                      <TableCell className={`text-right tabular font-medium ${pnlColor(t.pnl)}`}>
+                      <TableCell className={`whitespace-nowrap text-right tabular font-medium ${pnlColor(t.pnl)}`}>
                         {open ? "—" : formatCurrency(t.pnl, { sign: true })}
                       </TableCell>
                       <TableCell className="text-center">
@@ -291,7 +325,7 @@ export function JournalList({
                       </TableCell>
                       <TableCell>
                         {t.strategyTag ? (
-                          <Badge variant="secondary" className="max-w-[12rem] normal-case tracking-normal [overflow-wrap:anywhere]">
+                          <Badge variant="secondary" className={`max-w-[12rem] normal-case tracking-normal ${wrapClass(t.strategyTag)}`}>
                             {t.strategyTag}
                           </Badge>
                         ) : (
@@ -330,7 +364,7 @@ export function JournalList({
       <div className="flex flex-col items-center space-y-2 text-center">
         {/* Phone and laptop can have different amounts on screen. */}
         <FooterState
-          className="flex sm:hidden"
+          className="flex xl:hidden"
           done={phoneDone}
           shown={phoneShown}
           total={total}
@@ -339,7 +373,7 @@ export function JournalList({
           onLoad={loadOlder}
         />
         <FooterState
-          className="hidden sm:flex"
+          className="hidden xl:flex"
           done={desktopDone}
           shown={rows.length}
           total={total}
@@ -390,7 +424,7 @@ function FooterState({
         onClick={onLoad}
         disabled={loading}
         aria-busy={loading}
-        className="h-11 w-full max-w-xs gap-2 sm:w-auto"
+        className="h-11 w-full max-w-xs gap-2 xl:w-auto"
       >
         {loading ? (
           <>

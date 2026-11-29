@@ -11,7 +11,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { EquityPoint } from "@/lib/types";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
+import { axisDateStyle, formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { useTimeZone } from "@/components/time-zone-provider";
 
 interface Props {
@@ -24,10 +24,12 @@ export function EquityChart({ data, height = 280, startingBalance = 0 }: Props) 
   // Each point is a trade's exit instant: the axis shows its date and the
   // tooltip its full time, both in the trader's display zone.
   const tz = useTimeZone();
+  // Show the year on the axis once the range crosses one.
+  const axisStyle = axisDateStyle(data.map((p) => new Date(p.time * 1000)), tz);
   const chartData = data.map((p) => ({
     time: p.time,
     value: p.value,
-    label: formatDate(new Date(p.time * 1000), tz, "short"),
+    label: formatDate(new Date(p.time * 1000), tz, axisStyle),
     when: formatDateTime(new Date(p.time * 1000), tz),
   }));
 

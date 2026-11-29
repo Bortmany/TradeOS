@@ -24,6 +24,7 @@ import { etDayKey } from "@/lib/rules/engine";
 import { etDateStartUtc, etDateEndUtc } from "@/lib/backtest/time";
 import { isDayKey } from "@/lib/et-days";
 import { JOURNAL_PAGE_MAX, type JournalFilter } from "@/lib/journal-rows";
+import { notFutureTradeWhere } from "@/lib/countable-trades";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapTrade(t: any): TradeRecord {
@@ -70,9 +71,11 @@ export async function getAccounts(userId: string) {
   });
 }
 
+/** The user's countable trades (never future-dated ones — see countableCutoff). */
 export async function getTrades(userId: string, filter: TradeFilter = {}) {
   const rows = await prisma.trade.findMany({
     where: {
+      AND: [notFutureTradeWhere()],
       userId,
       ...(filter.accountId ? { accountId: filter.accountId } : {}),
       ...(filter.strategyTag ? { strategyTag: filter.strategyTag } : {}),

@@ -21,6 +21,7 @@
 // and only imports pure modules.
 
 import { prisma } from "@/lib/db";
+import { notFutureTradeWhere } from "@/lib/countable-trades";
 import {
   computeLimitFigures,
   etDayKey,
@@ -124,7 +125,7 @@ async function generateAlertsNow(userId: string, now: Date, skipPush = false): P
   const [accounts, closedTrades, propAccounts, highFails, live] = await Promise.all([
     prisma.tradingAccount.findMany({ where: { userId } }),
     prisma.trade.findMany({
-      where: { userId, exitTime: { not: null } },
+      where: { userId, exitTime: { not: null }, AND: [notFutureTradeWhere(now)] },
       orderBy: { exitTime: "asc" },
       select: { accountId: true, pnl: true, exitTime: true },
     }),
