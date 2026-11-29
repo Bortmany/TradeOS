@@ -67,6 +67,19 @@ describe("formatDateTime prints in the given zone, whatever the machine zone", (
     );
   });
 
+  it("withYear adds the year (the journal shows it, so a mistyped 2030 is visible)", () => {
+    expect(sameEverywhere(() => formatDateTime(SEP_FILL, "America/New_York", { withYear: true }))).toBe(
+      `Sep 15, 2026, 9:45${NB}AM${NB}ET`
+    );
+    // The year is the one in the trader's zone: 11:30 PM New York on Dec 31
+    // is already New Year's Day in Muscat.
+    const nye = new Date("2027-01-01T04:30:00Z");
+    expect(formatDateTime(nye, "America/New_York", { withYear: true })).toBe(
+      `Dec 31, 2026, 11:30${NB}PM${NB}ET`
+    );
+    expect(formatDateTime(nye, "Asia/Muscat", { withYear: true }).startsWith("Jan 1, 2027,")).toBe(true);
+  });
+
   it("Muscat on an EDT date: 09:45 New York is 5:45 PM GST", () => {
     expect(sameEverywhere(() => formatDateTime(SEP_FILL, "Asia/Muscat"))).toBe(
       `Sep 15, 5:45${NB}PM${NB}GST`

@@ -16,7 +16,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import type { EquityPoint } from "@/lib/types";
-import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
+import { axisDateStyle, formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { useTimeZone } from "@/components/time-zone-provider";
 
 interface Props {
@@ -54,6 +54,8 @@ export function ComparisonChart({
   const variantAt = new Map(variant.map((p) => [p.time, p.value]));
   const baselineAt = new Map(baseline.map((p) => [p.time, p.value]));
 
+  // Show the year on the axis once the range crosses one.
+  const axisStyle = axisDateStyle(times.map((t) => new Date(t * 1000)), tz);
   let lastVariant: number | null = null;
   let lastBaseline: number | null = null;
   const chartData = times.map((time) => {
@@ -63,7 +65,7 @@ export function ComparisonChart({
       time,
       variant: lastVariant,
       baseline: baseline.length > 0 ? lastBaseline : null,
-      label: formatDate(new Date(time * 1000), tz, "short"),
+      label: formatDate(new Date(time * 1000), tz, axisStyle),
       when: formatDateTime(new Date(time * 1000), tz),
     };
   });

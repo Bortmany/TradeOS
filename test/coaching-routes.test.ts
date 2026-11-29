@@ -139,7 +139,10 @@ describe("generate", () => {
     try {
       await prisma.aiUsage.create({ data: { userId: alice.id, kind: "day" } });
       as(alice);
-      const r = await makeNote(req("POST", { kind: "suggestions" }));
+      // Ask about the fixture trade's own (fixed, past) day so the request always
+      // has trades to coach on and reaches the cap. A "last 30 days" request
+      // stopped working once 7 Oct 2026 fell out of the window (422 no_data).
+      const r = await makeNote(req("POST", { kind: "day", date: "2026-10-07" }));
       expect(r.status).toBe(429);
       expect(r.headers.get("Retry-After")).toBe("3600");
       expect((await r.json()).code).toBe("limit");

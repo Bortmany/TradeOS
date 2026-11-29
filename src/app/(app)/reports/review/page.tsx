@@ -79,14 +79,15 @@ export default async function WeeklyReviewPage({
         </Button>
       </PageHeader>
 
-      {/* Week picker */}
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-3 py-2">
+      {/* Week picker. On phones the week label takes its own row above the
+          buttons so neither the label nor "This week" gets squeezed. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-raised px-3 py-2">
         <Button asChild variant="ghost" size="sm" className="gap-1.5">
           <Link href={`/reports/review?week=${prevKey}`}>
             <ArrowLeft className="h-3.5 w-3.5" /> Previous week
           </Link>
         </Button>
-        <div className="min-w-0 text-center">
+        <div className="order-first min-w-0 basis-full text-center sm:order-none sm:basis-auto">
           <p className="truncate text-sm font-medium">{weekLabel(weekKey)}</p>
           <p className="text-2xs uppercase tracking-wide text-muted-foreground">
             {isCurrentWeek ? "This week" : "Past week"}

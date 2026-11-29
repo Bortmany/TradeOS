@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { AccountSwitcher } from "@/components/account-switcher";
 import { BucketBar } from "@/components/charts/bucket-bar";
 import { DrawdownChart } from "@/components/charts/drawdown-chart";
+import { drawdownCaption } from "@/lib/analytics/drawdown-display";
 import { PnlCalendar } from "@/components/charts/pnl-calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Stat } from "@/components/ui/stat";
@@ -90,7 +91,7 @@ export default async function AnalyticsPage({
           </p>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <Stat
               label="Expectancy"
               value={formatCurrency(m.expectancy, { sign: true })}
@@ -160,7 +161,7 @@ export default async function AnalyticsPage({
                 {formatCurrency(-m.maxDrawdown)}
               </p>
               <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-                Max · {formatPercent(m.maxDrawdownPct)}
+                {drawdownCaption(m.maxDrawdown, m.maxDrawdownPct)}
               </p>
             </div>
           </div>

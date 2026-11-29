@@ -8,7 +8,12 @@ import { pointMultiplier } from "@/lib/ingestion/symbols";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { recomputeCompliance } from "@/lib/rules/recompute-compliance";
 import { apiErrorResponse } from "@/lib/api-error";
-import { isValidTradeTimeOrder, TRADE_TIME_ORDER_ERROR } from "@/lib/validation";
+import {
+  isValidTradeTimeOrder,
+  TRADE_TIME_ORDER_ERROR,
+  isNotFutureTrade,
+  TRADE_FUTURE_ERROR,
+} from "@/lib/validation";
 import { refuseDemo } from "@/lib/demo-guard";
 
 const schema = z
@@ -50,6 +55,11 @@ export const POST = withUser(async (user, req: Request) => {
 
   try {
     const d = schema.parse(await req.json());
+    // A trade from the future (e.g. a 2030 typo) would be counted in every stat
+    // and score — refuse it with a message that says what to fix.
+    if (!isNotFutureTrade(d.entryTime, d.exitTime)) {
+      return NextResponse.json({ ok: false, error: TRADE_FUTURE_ERROR }, { status: 400 });
+    }
     const account = await prisma.tradingAccount.findFirst({
       where: { id: d.accountId, userId: user.id },
     });

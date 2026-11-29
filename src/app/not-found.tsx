@@ -15,8 +15,8 @@ export default function NotFound() {
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Page not found</h1>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-          The chart you were looking for isn&apos;t here. It may have been moved or
-          never existed.
+          The page you were looking for isn&apos;t here. It may have been deleted,
+          moved, or never existed.
         </p>
         <div className="mt-6 flex items-center gap-3">
           <Button asChild>

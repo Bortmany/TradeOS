@@ -164,7 +164,7 @@ function riskDiscipline(trades: TradeRecord[]): { score: number; detail: string 
   const score = round(100 * (0.6 * controlRate + 0.4 * ddScore));
   return {
     score,
-    detail: `Loss control ${(controlRate * 100).toFixed(0)}% (${controlDetail}); max drawdown ${maxDD.toFixed(0)}.`,
+    detail: `Loss control ${(controlRate * 100).toFixed(0)}% (${controlDetail}); max drawdown $${Math.round(maxDD).toLocaleString("en-US")}.`,
   };
 }
 

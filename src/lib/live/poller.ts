@@ -32,6 +32,7 @@
 // fixed plain-English strings, never the broker's raw text.
 
 import { prisma } from "@/lib/db";
+import { notFutureTradeWhere } from "@/lib/countable-trades";
 import { decryptSecret } from "@/lib/crypto";
 import {
   ConnectorError,
@@ -627,7 +628,12 @@ async function persistRead(
 ): Promise<Date | null> {
   const openSum = views.reduce((s, v) => s + (v.openPnl ?? 0), 0);
   const closed = await prisma.trade.aggregate({
-    where: { userId: c.userId, accountId: c.accountId, exitTime: { not: null } },
+    where: {
+      userId: c.userId,
+      accountId: c.accountId,
+      exitTime: { not: null },
+      AND: [notFutureTradeWhere(now)],
+    },
     _sum: { pnl: true },
   });
   // Highest equity seen at any read (open profit included): the cautious drawdown peak.

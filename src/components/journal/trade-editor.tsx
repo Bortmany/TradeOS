@@ -129,8 +129,10 @@ export function TradeEditor({
       const res = await fetch(`/api/trades/${tradeId}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error ?? "Delete failed.");
-      router.push("/journal");
-      router.refresh();
+      // Straight to the journal (a fresh, dynamic page). No refresh() here:
+      // refreshing re-rendered this deleted trade's page first and flashed
+      // "Page not found". replace() also keeps Back off the deleted trade.
+      router.replace("/journal");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Delete failed.");
       setDeleting(false);
@@ -257,7 +259,7 @@ export function TradeEditor({
       )}
       {showDemo && <DemoLine />}
 
-      <div className={cn("flex items-center justify-between gap-2", stripVisible && "max-md:justify-end")}>
+      <div className={cn("flex flex-wrap items-center justify-between gap-2", stripVisible && "max-md:justify-end")}>
         {/* On a phone the strip below carries Save while there is something to
             save, so this one steps aside: one Save journal button, never two. */}
         <Button onClick={save} disabled={saving} className={stripVisible ? "max-md:hidden" : undefined}>

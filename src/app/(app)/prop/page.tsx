@@ -37,7 +37,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { formatCurrency, formatPercent, pnlColor, cn, clamp, resolveTimeZone } from "@/lib/utils";
+import { formatCurrency, formatPercent, pnlColor, cn, clamp, resolveTimeZone, wrapClass } from "@/lib/utils";
 import { Hint } from "@/components/hint";
 import { StepMeter, usedTone } from "@/components/live/step-meter";
 import { LiveStatusChip } from "@/components/live/live-status-chip";
@@ -359,10 +359,11 @@ function PropCard({ s, tz, now }: { s: PropStatus; tz: string; now: Date }) {
   return (
     <Card className={cn(s.status === "breached" && "border-loss/40")}>
       <CardHeader className="flex-row items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          {/* The account name wraps (whole words) instead of being cut to "SW…". */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <StatusIcon className={cn("h-4 w-4 shrink-0", meta.iconClass)} />
-            <h3 className="truncate text-base font-semibold">{shown.name}</h3>
+            <h3 className={cn("min-w-0 text-base font-semibold", wrapClass(shown.name))}>{shown.name}</h3>
             <Badge variant={shown.statusVariant} className="shrink-0">
               {shown.status}
             </Badge>
@@ -382,15 +383,17 @@ function PropCard({ s, tz, now }: { s: PropStatus; tz: string; now: Date }) {
             </Tooltip>
           </TooltipProvider>
         </div>
-        <Badge variant={meta.badge}>{meta.label}</Badge>
+        <Badge variant={meta.badge} className="shrink-0">{meta.label}</Badge>
       </CardHeader>
 
       <CardContent className="space-y-5">
         {/* Hero: trailing drawdown buffer — the number funded traders pay for. */}
         {s.drawdown && (
           <div className="rounded-xl border border-border bg-surface-raised p-4">
-            <div className="flex items-start justify-between">
-              <div>
+            {/* On a narrow card Equity / Peak drop under the buffer instead of
+                sticking out of the box. */}
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0">
                 <p className="flex items-center gap-1.5 text-2xs uppercase tracking-wide text-muted-foreground">
                   <TrendingDown className="h-3.5 w-3.5" />
                   {s.drawdownType === "eod_trailing"
@@ -400,15 +403,15 @@ function PropCard({ s, tz, now }: { s: PropStatus; tz: string; now: Date }) {
                       : "Trailing"}{" "}
                   Drawdown · Buffer Remaining
                 </p>
-                <p className={cn("mt-1 text-4xl font-bold tabular", ddTone.text)}>
+                <p className={cn("mt-1 break-words text-3xl font-bold tabular sm:text-4xl", ddTone.text)}>
                   {formatCurrency(Math.max(0, s.drawdownBuffer))}
                 </p>
               </div>
-              <div className="text-right text-2xs text-muted-foreground">
+              <div className="flex gap-3 text-2xs text-muted-foreground sm:block sm:text-right">
                 <p>
                   Equity <span className="tabular text-foreground">{formatCurrency(s.currentEquity, { compact: true })}</span>
                 </p>
-                <p className="mt-0.5">
+                <p className="sm:mt-0.5">
                   <Hint label={PEAK_HINT}>
                     <span tabIndex={0} className="cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       Peak

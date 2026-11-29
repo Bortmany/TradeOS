@@ -53,3 +53,31 @@ export function isValidTradeTimeOrder(
   if (exitTime == null) return true;
   return exitTime >= entryTime;
 }
+
+/** Plain-English message shown when a trade is dated in the future. */
+export const TRADE_FUTURE_ERROR = "A trade can't be dated in the future. Check the entry and exit times.";
+
+/**
+ * How far ahead of the server clock a trade time may sit and still count as
+ * "now". The manual form and many broker CSVs send clock times without a zone,
+ * which the server reads as UTC — so a trade placed a moment ago east of UTC
+ * (up to UTC+14) can look up to 14 hours ahead. One day of slack covers every
+ * zone while still refusing the real mistakes (a 2030 typo, next month).
+ */
+export const TRADE_FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * True when neither the entry nor the exit is later than now (plus the slack
+ * above). Shared by the manual trade-create route and the CSV import path so a
+ * future-dated trade can never reach the stats.
+ */
+export function isNotFutureTrade(
+  entryTime: Date,
+  exitTime: Date | null | undefined,
+  now: Date = new Date()
+): boolean {
+  const limit = now.getTime() + TRADE_FUTURE_SLACK_MS;
+  if (entryTime.getTime() > limit) return false;
+  if (exitTime != null && exitTime.getTime() > limit) return false;
+  return true;
+}

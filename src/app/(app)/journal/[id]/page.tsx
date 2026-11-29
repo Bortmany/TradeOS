@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ShieldCheck } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getTradeDetail } from "@/lib/journal";
 import { TradeContextChart } from "@/components/journal/trade-context-chart";
@@ -26,8 +26,10 @@ import {
   formatDateTime,
   pnlColor,
   resolveTimeZone,
+  wrapClass,
 } from "@/lib/utils";
 import { accountDisplay } from "@/lib/account-display";
+import { isFutureDatedTrade } from "@/lib/countable-trades";
 import type { EvalStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +63,8 @@ export default async function TradeDetailPage({
   // Display zone only — the rule verdicts below keep the engine's own "ET".
   const tz = resolveTimeZone(user.timezone);
   const open = trade.exitTime === null || trade.exitPrice === null;
+  // Saved before the future-date guard existed: shown here, left out of every figure.
+  const futureDated = isFutureDatedTrade(trade.entryTime, trade.exitTime);
 
   const holdMinutes =
     trade.exitTime !== null
@@ -103,9 +107,11 @@ export default async function TradeDetailPage({
 
       {/* Header */}
       <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{trade.symbol}</h1>
-          <Badge variant={trade.side === "long" ? "profit" : "loss"}>{trade.side}</Badge>
+        {/* min-w-0 + wrapping: a long symbol (up to 40 characters) breaks onto
+            more lines instead of pushing P&L and Compliance off the screen. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <h1 className={`min-w-0 text-2xl font-semibold tracking-tight ${wrapClass(trade.symbol)}`}>{trade.symbol}</h1>
+          <Badge variant={trade.side === "long" ? "profit" : "loss"} className="shrink-0">{trade.side}</Badge>
           {shownAccount && (
             <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span className="truncate">
@@ -115,7 +121,7 @@ export default async function TradeDetailPage({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-6">
+        <div className="flex shrink-0 items-center gap-6">
           <div className="text-right">
             <p className="text-2xs uppercase tracking-wide text-muted-foreground">Net P&amp;L</p>
             <p className={`text-xl font-semibold tabular ${pnlColor(trade.pnl)}`}>
@@ -140,11 +146,26 @@ export default async function TradeDetailPage({
         </div>
       </div>
 
+      {futureDated && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-muted px-4 py-2.5 text-sm text-warning"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <strong className="font-semibold">Dated in the future — not counted.</strong> This trade
+            is dated {formatDateTime(trade.exitTime ?? trade.entryTime, tz, { withYear: true })}, so
+            it is left out of your stats, equity curve, reports and prop progress. Delete it below,
+            or re-enter it with the right date.
+          </span>
+        </div>
+      )}
+
       <WhyReadout text={whyEntered} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left column — the chart workspace */}
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <Card>
             <CardHeader className="flex-row items-center justify-between">
               <div>
@@ -205,11 +226,11 @@ export default async function TradeDetailPage({
             </CardHeader>
             <CardContent>
               <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
-                <Fact label="Entry" value={formatPrice(trade.entryPrice, trade.symbol, trade.assetClass)} sub={formatDateTime(trade.entryTime, tz)} />
+                <Fact label="Entry" value={formatPrice(trade.entryPrice, trade.symbol, trade.assetClass)} sub={formatDateTime(trade.entryTime, tz, { withYear: true })} />
                 <Fact
                   label="Exit"
                   value={open ? "Open" : formatPrice(trade.exitPrice as number, trade.symbol, trade.assetClass)}
-                  sub={open ? "Position still open" : formatDateTime(trade.exitTime as Date, tz)}
+                  sub={open ? "Position still open" : formatDateTime(trade.exitTime as Date, tz, { withYear: true })}
                 />
                 {isFx ? (
                   <Fact
@@ -253,7 +274,7 @@ export default async function TradeDetailPage({
         </div>
 
         {/* Right column — the graded-trade breakdown is the star */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <CardHeader className="flex-row items-center justify-between">
               <div>
@@ -415,10 +436,11 @@ function EvalRow({
         fail ? "border-loss/30 bg-loss-muted/40" : "border-border bg-surface-raised"
       }`}
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${sevDot}`} title={`${severity} severity`} />
-          <p className="truncate text-sm font-medium">{name}</p>
+          {/* The full rule name wraps — a cut-off "SWEEP …" told the trader nothing. */}
+          <p className={`min-w-0 flex-1 text-sm font-medium ${wrapClass(name)}`}>{name}</p>
         </div>
         <span
           className={`shrink-0 rounded px-1.5 py-0.5 text-2xs font-semibold uppercase ${chip}`}

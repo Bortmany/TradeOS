@@ -6,6 +6,7 @@
 
 import { TRADE_SOURCES, type Side, type TradeRecord } from "@/lib/types";
 import { isDayKey } from "@/lib/et-days";
+import { isFutureDatedTrade } from "@/lib/countable-trades";
 
 /** Journal page sizes: 50 on a laptop, 25 on a phone, never more than 100. */
 export const JOURNAL_PAGE_SIZE = 50;
@@ -29,9 +30,11 @@ export interface JournalRow {
   strategyTag: string | null;
   /** "futures" | "forex" | "cfd" — decides how prices and sizes are printed. */
   assetClass: string | null;
+  /** Dated in the future (saved before the guard existed) — shown, not counted. */
+  futureDated: boolean;
 }
 
-export function toJournalRow(t: TradeRecord): JournalRow {
+export function toJournalRow(t: TradeRecord, now: Date = new Date()): JournalRow {
   return {
     id: t.id,
     symbol: t.symbol,
@@ -46,6 +49,7 @@ export function toJournalRow(t: TradeRecord): JournalRow {
     violationCount: t.violationCount ?? 0,
     strategyTag: t.strategyTag,
     assetClass: t.assetClass ?? null,
+    futureDated: isFutureDatedTrade(t.entryTime, t.exitTime, now),
   };
 }
 

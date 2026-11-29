@@ -21,7 +21,7 @@ import {
   AddRuleButton,
   RuleRowActions,
 } from "@/components/rules/rule-manager";
-import { cn } from "@/lib/utils";
+import { cn, wrapClass } from "@/lib/utils";
 
 // Score-band text color — same >=80 / 60-79 / <60 bands as the dashboard's
 // ScoreRing/ScoreMeter, using the shared --score-* tokens.
@@ -111,7 +111,9 @@ export default async function RulesPage() {
       ) : (
         <>
           {/* Summary strip */}
-          <div className="grid grid-cols-3 gap-3">
+          {/* Cards sit three-up only where each has room for its figure; on a
+              narrow column they wrap onto more rows instead of cutting it off. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
             <SummaryStat
               label="Overall Adherence"
               value={scored ? `${adherence}%` : "Not scored yet"}
@@ -135,8 +137,9 @@ export default async function RulesPage() {
               <Card key={book.id} className={cn(!book.isActive && "opacity-70")}>
                 <CardHeader className="flex-row items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <CardTitle className="truncate">{book.name}</CardTitle>
+                    {/* The name wraps instead of being cut ("SWEEP A Mor…") on a phone. */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CardTitle className="min-w-0 break-words">{book.name}</CardTitle>
                       <Badge variant={book.isActive ? "profit" : "secondary"}>
                         {book.isActive ? "Active" : "Paused"}
                       </Badge>
@@ -213,12 +216,15 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
         {RULE_TYPE_LABELS[rule.type]}
       </Badge>
 
-      <div className="min-w-0 flex-1">
+      {/* The name keeps at least 12rem: when the row is too narrow for it, the
+          severity, weight and pass/fail move to the next line instead of the
+          name being squeezed down to a letter. Long names and summaries wrap. */}
+      <div className="min-w-[12rem] flex-1 basis-48">
         <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium">{rule.name}</p>
-          {!rule.isActive && <Badge variant="secondary">Off</Badge>}
+          <p className={`min-w-0 text-sm font-medium ${wrapClass(rule.name)}`}>{rule.name}</p>
+          {!rule.isActive && <Badge variant="secondary" className="shrink-0">Off</Badge>}
         </div>
-        <p className="truncate text-2xs text-muted-foreground">{rule.summary}</p>
+        <p className={`text-2xs text-muted-foreground ${wrapClass(rule.summary)}`}>{rule.summary}</p>
       </div>
 
       <SeverityBadge severity={rule.severity} />
@@ -267,7 +273,7 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
 function SeverityBadge({ severity }: { severity: string }) {
   const variant =
     severity === "high" ? "loss" : severity === "medium" ? "warning" : "secondary";
-  return <Badge variant={variant}>{severity}</Badge>;
+  return <Badge variant={variant} className="shrink-0">{severity}</Badge>;
 }
 
 function scopeLabel(scope: string, scopeValue: string | null): string {
@@ -290,13 +296,13 @@ function SummaryStat({
   return (
     <Card>
       <CardContent className="p-4">
-        <div className="flex items-center justify-between">
-          <p className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
             {label}
           </p>
-          <Icon className="h-4 w-4 text-muted-foreground" />
+          <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
-        <p className={cn("mt-2 text-2xl font-semibold tabular", valueClass)}>{value}</p>
+        <p className={cn("mt-2 break-words text-2xl font-semibold tabular", valueClass)}>{value}</p>
       </CardContent>
     </Card>
   );

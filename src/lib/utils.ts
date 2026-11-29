@@ -247,15 +247,22 @@ function dateFromParts(p: Record<string, string>, style: DateStyle): string {
 }
 
 /**
- * "Sep 15, 9:45 AM ET" — an instant printed in the trader's zone with its
+ * "Sep 15, 9:45 AM ET" (or "Sep 15, 2026, 9:45 AM ET" with `withYear`) — an instant printed in the trader's zone with its
  * label. `timeZone` is required: nothing ever falls back to the machine zone.
  */
-export function formatDateTime(d: Date | string, timeZone: string): string {
+export function formatDateTime(
+  d: Date | string,
+  timeZone: string,
+  opts: { withYear?: boolean } = {}
+): string {
   const date = toDate(d);
   if (isNaN(date.getTime())) return "—";
   const tz = resolveTimeZone(timeZone);
   const p = zoneParts(date, tz);
-  return `${p.month} ${p.day}, ${p.hour}:${p.minute}${NBSP}${p.dayPeriod}${NBSP}${timeZoneLabel(tz, date)}`;
+  // `withYear` → "Sep 15, 2026, 9:45 AM ET": used where trades from different
+  // years sit side by side (the journal), so an old or mistyped year is visible.
+  const day = opts.withYear ? `${p.month} ${p.day}, ${p.year}` : `${p.month} ${p.day}`;
+  return `${day}, ${p.hour}:${p.minute}${NBSP}${p.dayPeriod}${NBSP}${timeZoneLabel(tz, date)}`;
 }
 
 /** "9:45 AM ET" — just the time of day, in the trader's zone, with its label. */
@@ -320,4 +327,29 @@ export function parseTags(raw?: string | null): string[] {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+/**
+ * How a symbol, tag or name may wrap. Ordinary words never break mid-word
+ * ("EURUSD", "greedy"); only a single unbroken word longer than LONG_WORD
+ * characters (e.g. a 40-character symbol) may break anywhere, so it can't
+ * widen the page. Returns a Tailwind class.
+ */
+export const LONG_WORD = 16;
+export function wrapClass(text: string): string {
+  return text.split(/\s+/).some((w) => w.length > LONG_WORD)
+    ? "[overflow-wrap:anywhere]"
+    : "break-words";
+}
+
+/**
+ * Date style for a chart's time axis: "Nov 20" while every point sits in one
+ * calendar year (in the trader's zone), "Nov 20, 2026" once the range crosses
+ * a year, so "Nov 26 → Jan 15" can never hide which January it is.
+ */
+export function axisDateStyle(times: Date[], timeZone: string): DateStyle {
+  if (times.length < 2) return "short";
+  const tz = resolveTimeZone(timeZone);
+  const first = zoneParts(times[0], tz).year;
+  return times.some((t) => zoneParts(t, tz).year !== first) ? "medium" : "short";
 }

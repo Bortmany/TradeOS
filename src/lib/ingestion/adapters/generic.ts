@@ -22,7 +22,7 @@ import {
 } from "@/lib/types";
 import { pointMultiplier } from "@/lib/ingestion/symbols";
 import { getInstrument, pnlFromPrices, InstrumentError } from "@/lib/instruments";
-import { isValidTradeTimeOrder } from "@/lib/validation";
+import { isValidTradeTimeOrder, isNotFutureTrade } from "@/lib/validation";
 
 // --------------------------------------------------------------------------
 // Adapter contract (re-exported so every adapter file imports it from here).
@@ -244,6 +244,11 @@ export class TradeCollector {
     // negative-duration trade (e.g. a broker export glitch or a crafted CSV).
     if (!isValidTradeTimeOrder(f.entryTime, exitTime)) {
       return this.fail(rowNumber, "exit time is before entry time");
+    }
+    // A trade dated in the future (a typo or a wrong date format) would be
+    // counted in every stat — skip it with the reason instead.
+    if (!isNotFutureTrade(f.entryTime, exitTime)) {
+      return this.fail(rowNumber, "trade is dated in the future");
     }
 
     let pnl: number;

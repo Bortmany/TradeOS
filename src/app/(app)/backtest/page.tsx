@@ -90,7 +90,7 @@ export default async function BacktestPage() {
         title="Backtesting"
         description="Test strategies on your past sessions — every run is recorded here."
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <NewDatasetDialog />
           <NewSimulationDialog
             datasets={datasets.map((d) => ({ id: d.id, name: d.name, symbol: d.symbol }))}
