@@ -6,7 +6,8 @@
 import Link from "next/link";
 import { Check, Info } from "lucide-react";
 
-export type CallResult<T> = { ok: true; data: T } | { ok: false; error: string };
+// `gone` is true when the server answered 404 (already deleted elsewhere).
+export type CallResult<T> = { ok: true; data: T } | { ok: false; error: string; gone?: boolean };
 
 export async function call<T = Record<string, unknown>>(
   url: string,
@@ -22,7 +23,11 @@ export async function call<T = Record<string, unknown>>(
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || data.ok === false) {
-      return { ok: false, error: typeof data?.error === "string" ? data.error : "Request failed." };
+      return {
+        ok: false,
+        error: typeof data?.error === "string" ? data.error : "Request failed.",
+        gone: res.status === 404,
+      };
     }
     return { ok: true, data: data as T };
   } catch {

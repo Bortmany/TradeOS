@@ -1,13 +1,17 @@
 // TradeOS — single backtest-run mutations: rename / edit notes, and delete.
-// Ownership-checked; no plan gate so a downgraded user can still manage and
-// remove their recorded runs.
+// Ownership-checked. Deleting has no plan gate, so a downgraded user can always
+// remove their own recorded runs. Editing is a Pro action: once backtesting
+// access ends (trial over / plan lapsed) saved tests are read-only — viewable
+// and deletable, not editable (see the downgrade rule in docs/CONTRACTS.md).
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withUser } from "@/lib/auth";
+import { hasFeature } from "@/lib/billing/plans";
 import { prisma } from "@/lib/db";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { refuseDemo } from "@/lib/demo-guard";
+import { apiErrorResponse } from "@/lib/api-error";
 
 const patchSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -33,6 +37,15 @@ export const PATCH = withUser(async (
     if (!owned) {
       return NextResponse.json({ ok: false, error: "Backtest not found." }, { status: 404 });
     }
+    if (!hasFeature(user, "backtesting")) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Saved tests are read-only on your plan. Upgrade to Pro to edit them and run new tests.",
+        },
+        { status: 403 }
+      );
+    }
 
     const d = patchSchema.parse(await req.json());
     const data: Record<string, string | null> = {};
@@ -42,13 +55,8 @@ export const PATCH = withUser(async (
     await prisma.backtestRun.update({ where: { id }, data });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message =
-      err instanceof z.ZodError
-        ? "Please check the backtest fields."
-        : err instanceof Error
-          ? err.message
-          : "Failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    // Plain message out, raw detail logged on the server (never echoed).
+    return apiErrorResponse(err, { validationMessage: "Please check the backtest fields." });
   }
 });
 
@@ -75,7 +83,6 @@ export const DELETE = withUser(async (
     await prisma.backtestRun.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return apiErrorResponse(err);
   }
 });

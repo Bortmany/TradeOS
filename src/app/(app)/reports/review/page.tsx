@@ -134,7 +134,7 @@ export default async function WeeklyReviewPage({
                   label="Net P&L"
                   value={formatCurrency(m.netPnl, { sign: true })}
                   accent={m.netPnl >= 0 ? "profit" : "loss"}
-                  hint={`${report.tradeCount} trades`}
+                  hint={`${report.tradeCount} ${report.tradeCount === 1 ? "trade" : "trades"}`}
                 />
                 <Stat
                   label="Win Rate"
@@ -142,9 +142,9 @@ export default async function WeeklyReviewPage({
                   hint={`${m.winCount}W / ${m.lossCount}L`}
                 />
                 <Stat
-                  label="Rule Adherence"
+                  label="Rule adherence"
                   value={`${report.compliance.adherencePct.toFixed(0)}%`}
-                  hint="Checks passed"
+                  hint="Rule checks passed, weighted by severity"
                 />
                 <Stat
                   label="Rules Broken"

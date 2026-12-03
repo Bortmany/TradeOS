@@ -4,9 +4,9 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { effectivePlan, getFeatures, withinLimit } from "@/lib/billing/plans";
-import type { Plan } from "@/lib/types";
 import { apiErrorResponse } from "@/lib/api-error";
 import { refuseDemo } from "@/lib/demo-guard";
+import { recomputeCompliance } from "@/lib/rules/recompute-compliance";
 
 const SCOPES = ["all", "strategy", "account"] as const;
 
@@ -20,6 +20,7 @@ const createSchema = z.object({
 const patchSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(120).optional(),
+  description: z.string().max(500).optional().nullable(),
   isActive: z.boolean().optional(),
   scope: z.enum(SCOPES).optional(),
   scopeValue: z.string().max(200).optional().nullable(),
@@ -35,13 +36,31 @@ async function auth() {
   }
 }
 
-async function recompute(userId: string) {
-  try {
-    const { recomputeUserCompliance } = await import("@/lib/rules/recompute");
-    await recomputeUserCompliance(userId);
-  } catch {
-    /* best-effort */
-  }
+// Shared best-effort refresh of the saved grades (logs a failure).
+const recompute = recomputeCompliance;
+
+// An account-scoped rulebook must point at one of the signed-in trader's own
+// accounts. Another user's account id answers exactly like a missing one.
+async function accountScopeRefused(
+  userId: string,
+  scope: string,
+  scopeValue: string | null
+): Promise<NextResponse | null> {
+  if (scope !== "account" || !scopeValue) return null;
+  const account = await prisma.tradingAccount.findFirst({
+    where: { id: scopeValue, userId },
+    select: { id: true },
+  });
+  if (account) return null;
+  return NextResponse.json(
+    { ok: false, error: "Account not found.", field: "scopeValue" },
+    { status: 404 }
+  );
+}
+
+// Only an account or strategy scope carries a value; "All trades" stores none.
+function storedScopeValue(scope: string, value: string | null): string | null {
+  return scope === "all" ? null : value;
 }
 
 export async function POST(req: Request) {
@@ -53,14 +72,18 @@ export async function POST(req: Request) {
   if (limited) return limited;
   try {
     const d = createSchema.parse(await req.json());
+    const scope = d.scope ?? "all";
+    const scopeValue = storedScopeValue(scope, d.scopeValue || null);
+    const refused = await accountScopeRefused(user.id, scope, scopeValue);
+    if (refused) return refused;
 
     // Server-side cap: every plan has the rule engine, but the free tier only
     // gets one rulebook. Counting then creating can in theory race with a second
     // request from the same person, exactly like the existing account limit —
     // the worst case is one extra row, so no transaction is taken for it.
     const bookCount = await prisma.ruleBook.count({ where: { userId: user.id } });
-    if (!withinLimit(user.plan as Plan, user.billingStatus, "maxRuleBooks", bookCount)) {
-      const limit = getFeatures(effectivePlan(user.plan as Plan, user.billingStatus)).maxRuleBooks;
+    if (!withinLimit(user, "maxRuleBooks", bookCount)) {
+      const limit = getFeatures(effectivePlan(user)).maxRuleBooks;
       return NextResponse.json(
         {
           ok: false,
@@ -75,8 +98,8 @@ export async function POST(req: Request) {
         userId: user.id,
         name: d.name,
         description: d.description || null,
-        scope: d.scope ?? "all",
-        scopeValue: d.scopeValue || null,
+        scope,
+        scopeValue,
       },
     });
     await recompute(user.id);
@@ -97,14 +120,31 @@ export async function PATCH(req: Request) {
     const d = patchSchema.parse(await req.json());
     const existing = await prisma.ruleBook.findFirst({ where: { id: d.id, userId: user.id } });
     if (!existing) return NextResponse.json({ ok: false, error: "Rulebook not found." }, { status: 404 });
+    // The scope the rulebook ends up with, and the value stored with it: an
+    // "All trades" book never keeps an account id or tag, and switching scope
+    // without sending a new value drops the old one.
+    const scopeTouched = d.scope !== undefined || d.scopeValue !== undefined;
+    const scope = d.scope ?? existing.scope;
+    const scopeValue = storedScopeValue(
+      scope,
+      d.scopeValue !== undefined
+        ? d.scopeValue || null
+        : d.scope !== undefined && d.scope !== existing.scope
+          ? null
+          : existing.scopeValue
+    );
+    if (scopeTouched) {
+      const refused = await accountScopeRefused(user.id, scope, scopeValue);
+      if (refused) return refused;
+    }
 
     await prisma.ruleBook.update({
       where: { id: d.id },
       data: {
         ...(d.name !== undefined ? { name: d.name } : {}),
+        ...(d.description !== undefined ? { description: d.description || null } : {}),
         ...(d.isActive !== undefined ? { isActive: d.isActive } : {}),
-        ...(d.scope !== undefined ? { scope: d.scope } : {}),
-        ...(d.scopeValue !== undefined ? { scopeValue: d.scopeValue || null } : {}),
+        ...(scopeTouched ? { scope, scopeValue } : {}),
       },
     });
     await recompute(user.id);

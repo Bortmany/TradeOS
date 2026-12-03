@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import {
+  PLAN_DEFINITIONS,
+  effectivePlan,
+  freeTrialState,
+  trialEndsSoonLabel,
+} from "@/lib/billing/plans";
+import type { Plan } from "@/lib/types";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -18,32 +25,51 @@ export default async function AppLayout({
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const trialDaysLeft =
-    user.billingStatus === "trialing" && user.trialEndsAt
-      ? Math.max(
-          0,
-          Math.ceil(
-            (new Date(user.trialEndsAt).getTime() - Date.now()) / 86_400_000
-          )
-        )
-      : null;
+  // The countdown belongs to a FREE trial only. A paid Pro/Elite account whose
+  // provider still says "trialing" is paying: its menu says "Pro plan", so the
+  // top bar shows no countdown either. Once a free trial has ended (end of its
+  // last day, UTC — see freeTrialState) there is no countdown at all.
+  const trial = freeTrialState(user);
+  const trialDaysLeft = trial.kind === "active" ? trial.daysLeft : null;
+  // On the last day, the exact moment access stops, in the trader's own zone
+  // ("Trial ends today at 04:00" in Muscat for a trial ending 00:00 UTC).
+  const tz = resolveTimeZone(user.timezone);
+  const trialEndsLabel =
+    trial.kind === "active" && trial.daysLeft === 0 ? trialEndsSoonLabel(trial.endsOn, tz) : null;
+
+  // The account menu's plan label, worded like the Billing page: a free
+  // account on its trial has Pro access, so it reads "Pro trial" (not "Free
+  // plan") beside the top bar's "days left in trial". Display only — access is
+  // still decided by effectivePlan() wherever a feature is gated. An ended
+  // trial reads "Starter plan" — what the account really has now.
+  const plan = (user.plan in PLAN_DEFINITIONS ? user.plan : "free") as Plan;
+  const effective = effectivePlan(user);
+  const planBadge =
+    trial.kind === "active"
+      ? { label: `${PLAN_DEFINITIONS[effective].name} trial`, tone: "trial" as const }
+      : { label: `${PLAN_DEFINITIONS[plan].name} plan`, tone: plan === "free" ? ("free" as const) : ("paid" as const) };
+
+  // The sidebar's "Upgrade your edge" card is for accounts without a paid
+  // plan (Starter, a free trial, or a lapsed subscription) — never for a
+  // paying Pro / Elite account.
+  const paying = plan !== "free" && effective === plan;
 
   // One display zone for the whole app: server pages resolve the same saved
   // zone themselves, client pieces read it from this provider.
   return (
-    <TimeZoneProvider timeZone={resolveTimeZone(user.timezone)}>
+    <TimeZoneProvider timeZone={tz}>
     <ServiceWorkerRegister />
     <div className="flex min-h-screen">
-      <Sidebar />
+      <Sidebar showUpgrade={!paying} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar
           user={{
             email: user.email,
             displayName: user.displayName,
-            plan: user.plan,
-            billingStatus: user.billingStatus,
           }}
+          planBadge={planBadge}
           trialDaysLeft={trialDaysLeft}
+          trialEndsLabel={trialEndsLabel}
         />
         {/* Under md the fixed bottom bar (64px + the phone's safe-area inset)
             covers the end of the page, so the page ends with that much space

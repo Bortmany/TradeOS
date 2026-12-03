@@ -101,6 +101,16 @@ function fmtQty(n: number): string {
   return Number.isInteger(n) ? String(n) : String(n);
 }
 
+/** "1 contract" / "2 contracts" / "0.5 contracts" — the word agrees with the number. */
+function contractsOf(n: number): string {
+  return `${fmtQty(n)} contract${n === 1 ? "" : "s"}`;
+}
+
+/** "1 trade" / "4 trades". */
+function tradesOf(n: number): string {
+  return `${n} trade${n === 1 ? "" : "s"}`;
+}
+
 // --------------------------------------------------------------------------
 // evaluateTrade — evaluate one trade against all rules
 // --------------------------------------------------------------------------
@@ -222,12 +232,12 @@ function evalMaxContracts(rule: RuleLike, trade: TradeRecord): Verdict {
   if (trade.quantity > cfg.maxContracts) {
     return {
       status: "fail",
-      explanation: `Traded ${fmtQty(trade.quantity)} contracts — over the ${fmtQty(cfg.maxContracts)} limit.`,
+      explanation: `Traded ${contractsOf(trade.quantity)} — over the ${contractsOf(cfg.maxContracts)} limit.`,
     };
   }
   return {
     status: "pass",
-    explanation: `${fmtQty(trade.quantity)} contracts within the ${fmtQty(cfg.maxContracts)} limit.`,
+    explanation: `${contractsOf(trade.quantity)} — within the ${contractsOf(cfg.maxContracts)} limit.`,
   };
 }
 
@@ -304,12 +314,12 @@ function evalOvertrading(
   if (count > threshold) {
     return {
       status: "fail",
-      explanation: `${count} trades within ${windowMinutes} min — over the limit of ${threshold}.`,
+      explanation: `${tradesOf(count)} within ${windowMinutes} min — over the limit of ${threshold}.`,
     };
   }
   return {
     status: "pass",
-    explanation: `${count} trade(s) in the last ${windowMinutes} min — within the limit of ${threshold}.`,
+    explanation: `${tradesOf(count)} in the last ${windowMinutes} min — within the limit of ${threshold}.`,
   };
 }
 

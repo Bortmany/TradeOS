@@ -10,7 +10,6 @@ import { prisma } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { hasFeature } from "@/lib/billing/plans";
 import { parseCandleCsv } from "@/lib/backtest";
-import type { Plan } from "@/lib/types";
 import { apiErrorResponse } from "@/lib/api-error";
 import { refuseDemo } from "@/lib/demo-guard";
 
@@ -36,7 +35,7 @@ export const POST = withUser(async (user, req: Request) => {
     );
   }
 
-  if (!hasFeature(user.plan as Plan, user.billingStatus, "backtesting")) {
+  if (!hasFeature(user, "backtesting")) {
     return NextResponse.json(
       { ok: false, error: "Backtesting is a Pro feature. Upgrade to upload market data." },
       { status: 403 }

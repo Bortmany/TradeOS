@@ -208,3 +208,38 @@ describe("malformed rule config degrades to not_applicable and never throws", ()
     for (const r of results) expect(r.status).toBe("not_applicable");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Count words agree with their numbers — "1 contract", never "1 contracts".
+// The explanations are what a trader reads under each check, so the wording is
+// part of the engine's output. Same for the one-line rule summary on /rules.
+
+describe("count words in explanations and summaries", () => {
+  const explain = (rule: RuleLike, trade: TradeRecord, day: TradeRecord[] = [trade]) =>
+    evaluateTrade(trade, day, [rule])[0].explanation;
+
+  it("max_contracts: singular for 1, plural otherwise", () => {
+    const one = mkRule("max_contracts", { maxContracts: 1 });
+    expect(explain(one, mkTrade({ quantity: 1 }))).toBe("1 contract — within the 1 contract limit.");
+    expect(explain(one, mkTrade({ quantity: 3 }))).toBe("Traded 3 contracts — over the 1 contract limit.");
+    const two = mkRule("max_contracts", { maxContracts: 2 });
+    expect(explain(two, mkTrade({ quantity: 0.5 }))).toBe("0.5 contracts — within the 2 contracts limit.");
+  });
+
+  it("overtrading: '1 trade', '2 trades' — no '(s)'", () => {
+    const rule = mkRule("behavioral", { kind: "overtrading", threshold: 3, windowMinutes: 15 });
+    const t = mkTrade();
+    expect(explain(rule, t, [t])).toBe("1 trade in the last 15 min — within the limit of 3.");
+  });
+
+  it("rule summaries read 'Max 1 contract' and 'Max 1 trade/day'", async () => {
+    const { describeRuleConfig } = await import("@/lib/rules-data");
+    expect(describeRuleConfig("max_contracts", JSON.stringify({ maxContracts: 1 }))).toBe("Max 1 contract");
+    expect(describeRuleConfig("max_contracts", JSON.stringify({ maxContracts: 3 }))).toBe("Max 3 contracts");
+    expect(describeRuleConfig("max_trades", JSON.stringify({ maxPerDay: 1 }))).toBe("Max 1 trade/day");
+    expect(describeRuleConfig("max_trades", JSON.stringify({ maxPerDay: 5 }))).toBe("Max 5 trades/day");
+    expect(
+      describeRuleConfig("behavioral", JSON.stringify({ kind: "overtrading", threshold: 1, windowMinutes: 10 }))
+    ).toBe("Max 1 trade within 10m");
+  });
+});

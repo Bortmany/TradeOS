@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { syncConnection } from "@/lib/connectors/sync";
+import { ConnectorError } from "@/lib/connectors/topstepx";
 import { readableConnectionsWhere } from "@/lib/connectors/mt5-access";
 
 export const dynamic = "force-dynamic";
@@ -62,10 +63,13 @@ export async function GET(req: Request) {
       });
     } catch (err) {
       // syncConnection already recorded status=error + lastError on the row.
+      if (!(err instanceof ConnectorError)) console.error("[cron/sync] sync failed:", err);
       results.push({
         connectionId: conn.id,
         account: conn.externalAccountName,
-        error: err instanceof Error ? err.message : "Sync failed.",
+        // Only our own plain-English connector messages are passed on; any
+        // other error's text stays in the server log.
+        error: err instanceof ConnectorError ? err.message : "Sync failed.",
       });
     }
   }

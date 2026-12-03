@@ -14,9 +14,19 @@ export async function GET() {
   const checks: Record<string, string> = {};
   let ok = true;
 
+  // Reachable is not enough: an empty database file (no tables yet) answers
+  // `SELECT 1` happily while every sign-up fails. Read one row from a real
+  // table instead — cheap on any size of database, and it fails when the
+  // tables were never created.
   try {
     await prisma.$queryRaw`SELECT 1`;
-    checks.database = "ok";
+    try {
+      await prisma.user.findFirst({ select: { id: true } });
+      checks.database = "ok";
+    } catch {
+      checks.database = "not-set-up";
+      ok = false;
+    }
   } catch {
     checks.database = "unreachable";
     ok = false;

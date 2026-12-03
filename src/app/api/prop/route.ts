@@ -4,7 +4,7 @@ import { withUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
 import { PROP_PRESETS } from "@/lib/prop";
-import { PROP_FIRMS, DRAWDOWN_TYPES, type Plan } from "@/lib/types";
+import { PROP_FIRMS, DRAWDOWN_TYPES } from "@/lib/types";
 import { hasFeature } from "@/lib/billing/plans";
 import { apiErrorResponse } from "@/lib/api-error";
 import { refuseDemo } from "@/lib/demo-guard";
@@ -40,7 +40,7 @@ export const POST = withUser(async (user, req: Request) => {
   // Server-side feature gate: the prop-firm tracker is a Pro feature (Pro, Elite
   // and trials). The UI hides it on Starter, but the API must enforce it too — the button being
   // hidden is not a security control.
-  if (!hasFeature(user.plan as Plan, user.billingStatus, "propFirmModule")) {
+  if (!hasFeature(user, "propFirmModule")) {
     return NextResponse.json(
       {
         ok: false,

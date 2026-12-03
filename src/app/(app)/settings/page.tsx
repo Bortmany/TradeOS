@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { PLAN_DEFINITIONS } from "@/lib/billing/plans";
+import { PLAN_DEFINITIONS, freeTrialState } from "@/lib/billing/plans";
 import type { Plan } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { ProfileForm } from "@/components/settings/profile-form";
@@ -83,7 +83,8 @@ export default async function SettingsPage() {
                 <span className="inline-flex items-center gap-2">
                   {planName}
                   <Badge variant="info" className="capitalize">
-                    {user.billingStatus.replace("_", " ")}
+                    {/* An ended free trial is not "trialing" any more. */}
+                    {freeTrialState(user).kind === "ended" ? "trial ended" : user.billingStatus.replace("_", " ")}
                   </Badge>
                 </span>
               }

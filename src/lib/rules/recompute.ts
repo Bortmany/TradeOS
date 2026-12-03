@@ -5,63 +5,36 @@
 //   • denormalized Trade.complianceScore / violationCount / isWin
 //   • DisciplineSnapshot rows for day / week / month / all periods
 //
-// Rulebook `scope` (all | strategy | account, with `scopeValue`) decides which
-// trades a rulebook applies to; day-context grouping happens inside the engine.
+// Grading itself is `gradeTrades` (./grade.ts), the same function every page
+// uses when it grades live, so saved and live results always agree. Rulebook
+// `scope` (all | strategy | account, with `scopeValue`) and screenshot presence
+// are handled there.
 
 import { prisma } from "@/lib/db";
-import type { Side, TradeSource, Severity, RuleType, TradeRecord, AssetClass } from "@/lib/types";
-import { evaluateTrades, etDayKey, type RuleLike, type EvalResult, type EvalContext } from "./engine";
-import { coerceConfig } from "./config";
+import type { Side, TradeSource, TradeRecord, AssetClass } from "@/lib/types";
+import { etDayKey, type EvalResult } from "./engine";
+import { gradeTrades, ruleWeights, tradeCompliance } from "./grade";
+import { loadGradingInputs } from "./grading-inputs";
 import { computeDisciplineScore } from "@/lib/discipline/score";
 import { generateAlerts } from "@/lib/alerts/generate";
 
 export async function recomputeUserCompliance(userId: string): Promise<void> {
   // ---- load ---------------------------------------------------------------
-  const [dbTrades, ruleBooks, screenshots] = await Promise.all([
+  const [dbTrades, inputs] = await Promise.all([
     prisma.trade.findMany({ where: { userId } }),
-    prisma.ruleBook.findMany({
-      where: { userId, isActive: true },
-      include: { rules: { where: { isActive: true } } },
-    }),
-    prisma.attachment.findMany({
-      where: { kind: "screenshot", trade: { userId } },
-      select: { tradeId: true },
-    }),
+    loadGradingInputs(userId),
   ]);
 
   const trades: TradeRecord[] = dbTrades.map(toTradeRecord);
   const tradeById = new Map(trades.map((t) => [t.id, t]));
 
-  const ctxByTradeId: Record<string, EvalContext> = {};
-  for (const s of screenshots) ctxByTradeId[s.tradeId] = { hasScreenshot: true };
-
-  // Global rule metadata (for per-trade compliance weighting).
-  const ruleWeight = new Map<string, number>();
-
-  // ---- evaluate (per rulebook, respecting scope) --------------------------
-  const evalsByTrade: Record<string, EvalResult[]> = {};
-  for (const rb of ruleBooks) {
-    if (rb.rules.length === 0) continue;
-    const scoped = scopeTrades(trades, rb.scope, rb.scopeValue);
-    if (scoped.length === 0) continue;
-
-    const rules: RuleLike[] = rb.rules.map((r) => {
-      ruleWeight.set(r.id, r.weight);
-      return {
-        id: r.id,
-        name: r.name,
-        type: r.type as RuleType,
-        severity: r.severity as Severity,
-        weight: r.weight,
-        config: coerceConfig(r.config),
-      };
-    });
-
-    const results = evaluateTrades(scoped, rules, ctxByTradeId);
-    for (const [tradeId, evals] of Object.entries(results)) {
-      (evalsByTrade[tradeId] ??= []).push(...evals);
-    }
-  }
+  // ---- evaluate: the one shared grader (scope + screenshots) --------------
+  const evalsByTrade: Record<string, EvalResult[]> = gradeTrades(
+    trades,
+    inputs.books,
+    inputs.ctxByTradeId
+  );
+  const weights = ruleWeights(inputs.books);
 
   // ---- persist RuleEvaluation rows ---------------------------------------
   const produced = new Set<string>();
@@ -102,22 +75,7 @@ export async function recomputeUserCompliance(userId: string): Promise<void> {
   // ---- update denormalized Trade compliance cache ------------------------
   await Promise.all(
     trades.map((t) => {
-      const evals = evalsByTrade[t.id] ?? [];
-      const applicable = evals.filter((e) => e.status !== "not_applicable");
-      const violationCount = evals.filter((e) => e.status === "fail").length;
-
-      let complianceScore = 100;
-      if (applicable.length > 0) {
-        let passW = 0;
-        let totalW = 0;
-        for (const e of applicable) {
-          const w = ruleWeight.get(e.ruleId) ?? 1;
-          totalW += w;
-          if (e.status === "pass") passW += w;
-        }
-        complianceScore = totalW > 0 ? Math.round((100 * passW) / totalW) : 100;
-      }
-
+      const { complianceScore, violationCount } = tradeCompliance(evalsByTrade[t.id], weights);
       const isWin = isClosed(t) ? t.pnl > 0 : null;
       return prisma.trade.update({
         where: { id: t.id },
@@ -328,17 +286,4 @@ function toTradeRecord(t: {
     complianceScore: t.complianceScore,
     violationCount: t.violationCount,
   };
-}
-
-/** Filter trades by rulebook scope. */
-function scopeTrades(trades: TradeRecord[], scope: string, scopeValue: string | null): TradeRecord[] {
-  switch (scope) {
-    case "strategy":
-      return scopeValue ? trades.filter((t) => t.strategyTag === scopeValue) : [];
-    case "account":
-      return scopeValue ? trades.filter((t) => t.accountId === scopeValue) : [];
-    case "all":
-    default:
-      return trades;
-  }
 }

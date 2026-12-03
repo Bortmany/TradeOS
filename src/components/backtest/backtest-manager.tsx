@@ -10,7 +10,7 @@
 // All call the JSON APIs then router.refresh() to re-render server data; a
 // successful test navigates straight to its result page.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FlaskConical, Loader2, Pencil, Play, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +48,7 @@ async function mutate(
   url: string,
   method: "POST" | "PATCH" | "DELETE",
   body: unknown
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; id?: string; field?: string; gone?: boolean }> {
   try {
     const res = await fetch(url, {
       method,
@@ -56,7 +56,15 @@ async function mutate(
       body: JSON.stringify(body),
     });
     const data = await res.json();
-    if (!res.ok || !data.ok) return { ok: false, error: data.error ?? "Request failed." };
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error ?? "Request failed.",
+        // 404: already deleted elsewhere — callers refresh so it disappears.
+        gone: res.status === 404,
+        ...(typeof data.field === "string" ? { field: data.field } : {}),
+      };
+    }
     return { ok: true, id: data.id };
   } catch {
     return { ok: false, error: "Network error." };
@@ -107,6 +115,9 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Set synchronously on the first click, so a double-click can never send a
+  // second request (state alone updates a render too late to stop it).
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -119,6 +130,7 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [ruleBookId, setRuleBookId] = useState("none");
+  const [dateError, setDateError] = useState<string | null>(null);
 
   function reset() {
     setName("");
@@ -132,6 +144,7 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
     setTo("");
     setRuleBookId("none");
     setError(null);
+    setDateError(null);
   }
 
   function toggle<T>(list: T[], value: T, on: boolean): T[] {
@@ -140,6 +153,14 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
+    // Same check the server makes: plain YYYY-MM-DD dates compare as strings.
+    if (from && to && from > to) {
+      setDateError("From must be before To.");
+      return;
+    }
+    setDateError(null);
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     const symbolList = symbols
@@ -162,7 +183,11 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
       ...(ruleBookId !== "none" ? { ruleBookId } : {}),
     });
     setLoading(false);
-    if (!res.ok || !res.id) return setError(res.error ?? "Failed.");
+    inFlight.current = false;
+    if (!res.ok || !res.id) {
+      if (res.field === "from" || res.field === "to") return setDateError(res.error ?? "Check the dates.");
+      return setError(res.error ?? "Failed.");
+    }
     setOpen(false);
     reset();
     router.push(`/backtest/${res.id}`);
@@ -304,15 +329,44 @@ export function NewReplayDialog({ options }: { options: ReplayOptions }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="bt-from">From</Label>
-              <Input id="bt-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="bt-from">From</Label>
+                <Input
+                  id="bt-from"
+                  type="date"
+                  value={from}
+                  aria-invalid={dateError ? true : undefined}
+                  aria-describedby={dateError ? "bt-dates-error" : undefined}
+                  className={dateError ? "border-loss" : undefined}
+                  onChange={(e) => {
+                    setFrom(e.target.value);
+                    setDateError(null);
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="bt-to">To</Label>
+                <Input
+                  id="bt-to"
+                  type="date"
+                  value={to}
+                  aria-invalid={dateError ? true : undefined}
+                  aria-describedby={dateError ? "bt-dates-error" : undefined}
+                  className={dateError ? "border-loss" : undefined}
+                  onChange={(e) => {
+                    setTo(e.target.value);
+                    setDateError(null);
+                  }}
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="bt-to">To</Label>
-              <Input id="bt-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-            </div>
+            {dateError && (
+              <p id="bt-dates-error" role="alert" className="text-xs text-loss">
+                {dateError}
+              </p>
+            )}
           </div>
 
           {error && <FormError message={error} />}
@@ -342,6 +396,9 @@ export function NewSimulationDialog({ datasets }: { datasets: DatasetOption[] })
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Set synchronously on the first click, so a double-click can never send a
+  // second request (state alone updates a render too late to stop it).
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -383,6 +440,8 @@ export function NewSimulationDialog({ datasets }: { datasets: DatasetOption[] })
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     const res = await mutate("/api/backtests", "POST", {
@@ -405,6 +464,7 @@ export function NewSimulationDialog({ datasets }: { datasets: DatasetOption[] })
       tickSize,
     });
     setLoading(false);
+    inFlight.current = false;
     if (!res.ok || !res.id) return setError(res.error ?? "Failed.");
     setOpen(false);
     reset();
@@ -683,6 +743,9 @@ export function NewDatasetDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Set synchronously on the first click, so a double-click can never send a
+  // second request (state alone updates a render too late to stop it).
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -709,7 +772,9 @@ export function NewDatasetDialog() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
     if (!csvText) return setError("Choose a CSV file first.");
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     const res = await mutate("/api/backtests/datasets", "POST", {
@@ -719,6 +784,7 @@ export function NewDatasetDialog() {
       csvText,
     });
     setLoading(false);
+    inFlight.current = false;
     if (!res.ok) return setError(res.error ?? "Failed.");
     setOpen(false);
     reset();
@@ -799,29 +865,43 @@ export function DatasetDeleteButton({ id, name }: { id: string; name: string }) 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
+
+  function onOpenChange(o: boolean) {
+    setOpen(o);
+    if (!o) {
+      setError(null);
+      if (gone) {
+        setGone(false);
+        router.refresh();
+      }
+    }
+  }
 
   async function confirm() {
     setLoading(true);
     setError(null);
     const res = await mutate("/api/backtests/datasets", "DELETE", { id });
     setLoading(false);
-    if (!res.ok) return setError(res.error ?? "Failed.");
+    if (!res.ok) {
+      if (res.gone) {
+        // Already deleted elsewhere: say so; closing refreshes the list.
+        setGone(true);
+        setError(`${res.error ?? "Dataset not found."} It may have been deleted in another tab or on another device.`);
+        return;
+      }
+      return setError(res.error ?? "Failed.");
+    }
     setOpen(false);
     router.refresh();
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) setError(null);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <Button
         variant="ghost"
         size="icon"
-        className="h-7 w-7 text-muted-foreground hover:text-loss"
+        className="h-11 w-11 text-muted-foreground hover:text-loss sm:h-7 sm:w-7"
         aria-label="Delete dataset"
         onClick={() => setOpen(true)}
       >
@@ -837,13 +917,19 @@ export function DatasetDeleteButton({ id, name }: { id: string; name: string }) 
         </DialogHeader>
         {error && <FormError message={error} />}
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={confirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Delete
-          </Button>
+          {gone ? (
+            <Button onClick={() => onOpenChange(false)}>Close</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={confirm} disabled={loading}>
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                Delete
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -859,12 +945,17 @@ export function RunRowActions({
   name,
   notes,
   redirectTo,
+  canEdit = true,
 }: {
   id: string;
   name: string;
   notes: string | null;
-  // Where to navigate after a successful delete — set on the run's own detail
-  // page, where refreshing in place would land on a 404.
+  /** False once the account has no backtesting (trial ended / plan lapsed):
+   *  the saved test stays viewable and deletable, but not editable. */
+  canEdit?: boolean;
+  // Where to go after a successful delete (or on finding the test already
+  // gone) — set on the run's own detail page, where refreshing in place would
+  // land on a 404. Navigation REPLACES the history entry, so Back skips it.
   redirectTo?: string;
 }) {
   const router = useRouter();
@@ -873,6 +964,10 @@ export function RunRowActions({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteGone, setDeleteGone] = useState(false);
+  // The test was already deleted elsewhere when Save was pressed: the dialog
+  // explains, offers only Close, and closing refreshes (or leaves its page).
+  const [editGone, setEditGone] = useState(false);
   const [newName, setNewName] = useState(name);
   const [newNotes, setNewNotes] = useState(notes ?? "");
 
@@ -885,9 +980,47 @@ export function RunRowActions({
       notes: newNotes || null,
     });
     setLoading(false);
-    if (!res.ok) return setError(res.error ?? "Failed.");
+    if (!res.ok) {
+      if (res.gone) {
+        setEditGone(true);
+        setError(`${res.error ?? "Backtest not found."} It may have been deleted in another tab or on another device.`);
+        return;
+      }
+      return setError(res.error ?? "Failed.");
+    }
     setEditOpen(false);
     router.refresh();
+  }
+
+  /** Leaves a test that no longer exists. `replace`, not `push`: browser Back
+   *  must never return to the deleted test's page (that would be "Page not found"). */
+  function leaveGoneTest() {
+    if (redirectTo) router.replace(redirectTo);
+    router.refresh();
+  }
+
+  function onEditOpenChange(o: boolean) {
+    setEditOpen(o);
+    if (!o) {
+      setNewName(name);
+      setNewNotes(notes ?? "");
+      setError(null);
+      if (editGone) {
+        setEditGone(false);
+        leaveGoneTest();
+      }
+    }
+  }
+
+  function onDeleteOpenChange(o: boolean) {
+    setDeleteOpen(o);
+    if (!o) {
+      setDeleteError(null);
+      if (deleteGone) {
+        setDeleteGone(false);
+        leaveGoneTest();
+      }
+    }
   }
 
   async function confirmDelete() {
@@ -895,29 +1028,28 @@ export function RunRowActions({
     setDeleteError(null);
     const res = await mutate(`/api/backtests/${id}`, "DELETE", {});
     setLoading(false);
-    if (!res.ok) return setDeleteError(res.error ?? "Failed.");
+    if (!res.ok) {
+      if (res.gone) {
+        // Already deleted elsewhere: say so; closing refreshes the list (or
+        // leaves the test's own page) so the stale test disappears.
+        setDeleteGone(true);
+        setDeleteError(`${res.error ?? "Backtest not found."} It may have been deleted in another tab or on another device.`);
+        return;
+      }
+      return setDeleteError(res.error ?? "Failed.");
+    }
     setDeleteOpen(false);
-    if (redirectTo) router.push(redirectTo);
-    router.refresh();
+    leaveGoneTest();
   }
 
   return (
     <div className="flex items-center gap-1">
-      <Dialog
-        open={editOpen}
-        onOpenChange={(o) => {
-          setEditOpen(o);
-          if (!o) {
-            setNewName(name);
-            setNewNotes(notes ?? "");
-            setError(null);
-          }
-        }}
-      >
+      {canEdit && (
+      <Dialog open={editOpen} onOpenChange={onEditOpenChange}>
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          className="h-11 w-11 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
           aria-label="Edit test"
           onClick={() => setEditOpen(true)}
         >
@@ -950,26 +1082,27 @@ export function RunRowActions({
             </div>
             {error && <FormError message={error} />}
             <DialogFooter>
-              <Button type="submit" disabled={loading}>
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Save
-              </Button>
+              {editGone ? (
+                <Button type="button" onClick={() => onEditOpenChange(false)}>
+                  Close
+                </Button>
+              ) : (
+                <Button type="submit" disabled={loading}>
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Save
+                </Button>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+      )}
 
-      <Dialog
-        open={deleteOpen}
-        onOpenChange={(o) => {
-          setDeleteOpen(o);
-          if (!o) setDeleteError(null);
-        }}
-      >
+      <Dialog open={deleteOpen} onOpenChange={onDeleteOpenChange}>
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-loss"
+          className="h-11 w-11 text-muted-foreground hover:text-loss sm:h-7 sm:w-7"
           aria-label="Delete test"
           onClick={() => setDeleteOpen(true)}
         >
@@ -984,13 +1117,19 @@ export function RunRowActions({
           </DialogHeader>
           {deleteError && <FormError message={deleteError} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={loading}>
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Delete
-            </Button>
+            {deleteGone ? (
+              <Button onClick={() => onDeleteOpenChange(false)}>Close</Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => onDeleteOpenChange(false)} disabled={loading}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={confirmDelete} disabled={loading}>
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Delete
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

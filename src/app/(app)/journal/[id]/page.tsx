@@ -31,6 +31,7 @@ import {
 import { accountDisplay } from "@/lib/account-display";
 import { isFutureDatedTrade } from "@/lib/countable-trades";
 import type { EvalStatus } from "@/lib/types";
+import { TRADE_GRADE_HOW, adherenceCountsLabel, tradeGradeWeightLabel } from "@/lib/rules/explain";
 
 export const dynamic = "force-dynamic";
 
@@ -281,7 +282,7 @@ export default async function TradeDetailPage({
                 <CardTitle>Rule Evaluations</CardTitle>
                 <p className="mt-0.5 text-sm text-muted-foreground">
                   {failCount > 0
-                    ? `What went wrong here — ${failCount} of ${applicable} rules broken on this trade.`
+                    ? `What went wrong here — ${failCount} of ${applicable} ${applicable === 1 ? "rule" : "rules"} broken on this trade.`
                     : "This trade, graded against your rulebook."}
                 </p>
               </div>
@@ -313,6 +314,7 @@ export default async function TradeDetailPage({
                   <p className="mt-1 text-2xs tabular text-muted-foreground">
                     {passCount} of {applicable} applicable rules passed
                   </p>
+                  <p className="mt-1 text-2xs text-muted-foreground">{TRADE_GRADE_HOW}</p>
                 </div>
               )}
               {evaluations.length === 0 ? (
@@ -334,6 +336,7 @@ export default async function TradeDetailPage({
                     status={e.status}
                     name={e.ruleName}
                     severity={e.severity}
+                    weight={e.weight}
                     explanation={e.explanation}
                   />
                 ))
@@ -402,11 +405,13 @@ function EvalRow({
   status,
   name,
   severity,
+  weight,
   explanation,
 }: {
   status: EvalStatus;
   name: string;
   severity: string;
+  weight: number;
   explanation: string;
 }) {
   const pass = status === "pass";
@@ -457,6 +462,11 @@ function EvalRow({
         </>
       ) : (
         <p className="mt-1 text-2xs text-muted-foreground">{explanation}</p>
+      )}
+      {status !== "not_applicable" && (
+        <p className="mt-1 text-2xs text-muted-foreground">
+          {tradeGradeWeightLabel(weight)} · {adherenceCountsLabel(severity)}
+        </p>
       )}
     </div>
   );

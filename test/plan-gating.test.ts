@@ -7,15 +7,24 @@
 import { describe, it, expect } from "vitest";
 import { hasFeature, effectivePlan, getFeatures, withinLimit } from "@/lib/billing/plans";
 
+// An account as the gates see it. A trial here ends a week from now unless a
+// test says otherwise, so "trialing" means an unexpired trial.
+const IN_A_WEEK = new Date(Date.now() + 7 * 86_400_000);
+const u = (plan: string, billingStatus: string, trialEndsAt: Date | null = IN_A_WEEK) => ({
+  plan,
+  billingStatus,
+  trialEndsAt,
+});
+
 describe("rule engine caps (rulebooks + rules create)", () => {
   it("is OPEN on every tier — the rule engine is no longer a paid gate", () => {
     // Deliberate: a free trader grades their trades against real rules of their
     // own, so their discipline score means something. What Pro sells is the cap
     // coming off, pinned below.
-    expect(hasFeature("free", "active", "ruleEngine")).toBe(true);
-    expect(hasFeature("free", "canceled", "ruleEngine")).toBe(true);
-    expect(hasFeature("pro", "active", "ruleEngine")).toBe(true);
-    expect(hasFeature("elite", "active", "ruleEngine")).toBe(true);
+    expect(hasFeature(u("free", "active"), "ruleEngine")).toBe(true);
+    expect(hasFeature(u("free", "canceled"), "ruleEngine")).toBe(true);
+    expect(hasFeature(u("pro", "active"), "ruleEngine")).toBe(true);
+    expect(hasFeature(u("elite", "active"), "ruleEngine")).toBe(true);
   });
 
   it("free gets exactly 1 rulebook and 3 rules; paid plans are unlimited", () => {
@@ -28,31 +37,31 @@ describe("rule engine caps (rulebooks + rules create)", () => {
 
   it("a free trader may create up to the cap and not one past it", () => {
     for (const used of [0, 1, 2]) {
-      expect(withinLimit("free", "active", "maxRules", used)).toBe(true);
+      expect(withinLimit(u("free", "active"), "maxRules", used)).toBe(true);
     }
-    expect(withinLimit("free", "active", "maxRules", 3)).toBe(false);
-    expect(withinLimit("free", "active", "maxRules", 4)).toBe(false);
+    expect(withinLimit(u("free", "active"), "maxRules", 3)).toBe(false);
+    expect(withinLimit(u("free", "active"), "maxRules", 4)).toBe(false);
 
-    expect(withinLimit("free", "active", "maxRuleBooks", 0)).toBe(true);
-    expect(withinLimit("free", "active", "maxRuleBooks", 1)).toBe(false);
+    expect(withinLimit(u("free", "active"), "maxRuleBooks", 0)).toBe(true);
+    expect(withinLimit(u("free", "active"), "maxRuleBooks", 1)).toBe(false);
   });
 
   it("a trial gets Pro's uncapped allowance", () => {
-    expect(effectivePlan("free", "trialing")).toBe("pro");
-    expect(withinLimit("free", "trialing", "maxRules", 50)).toBe(true);
-    expect(withinLimit("free", "trialing", "maxRuleBooks", 9)).toBe(true);
+    expect(effectivePlan(u("free", "trialing"))).toBe("pro");
+    expect(withinLimit(u("free", "trialing"), "maxRules", 50)).toBe(true);
+    expect(withinLimit(u("free", "trialing"), "maxRuleBooks", 9)).toBe(true);
   });
 
   it("a lapsed Pro subscription falls back to the free caps", () => {
-    expect(effectivePlan("pro", "canceled")).toBe("free");
-    expect(withinLimit("pro", "canceled", "maxRules", 3)).toBe(false);
-    expect(withinLimit("pro", "active", "maxRules", 3)).toBe(true);
+    expect(effectivePlan(u("pro", "canceled"))).toBe("free");
+    expect(withinLimit(u("pro", "canceled"), "maxRules", 3)).toBe(false);
+    expect(withinLimit(u("pro", "active"), "maxRules", 3)).toBe(true);
   });
 });
 
 describe("prop-firm module gate (prop create)", () => {
   const prop = (plan: "free" | "pro" | "elite", status: string) =>
-    hasFeature(plan, status, "propFirmModule");
+    hasFeature(u(plan, status), "propFirmModule");
 
   it("is CLOSED for Starter, whatever the status except a trial", () => {
     expect(prop("free", "active")).toBe(false);
@@ -86,9 +95,9 @@ describe("AI coach", () => {
   it("is available on every plan; the plan only sets the daily note count", () => {
     for (const plan of ["free", "pro", "elite"] as const) {
       expect(getFeatures(plan).aiCoaching, plan).toBe(true);
-      expect(hasFeature(plan, "active", "aiCoaching"), plan).toBe(true);
+      expect(hasFeature(u(plan, "active"), "aiCoaching"), plan).toBe(true);
     }
-    expect(hasFeature("free", "canceled", "aiCoaching")).toBe(true);
+    expect(hasFeature(u("free", "canceled"), "aiCoaching")).toBe(true);
   });
 });
 

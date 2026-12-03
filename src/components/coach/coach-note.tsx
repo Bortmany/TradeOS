@@ -20,7 +20,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, formatTime } from "@/lib/utils";
+import { useTimeZone } from "@/components/time-zone-provider";
 import { DEMO_LINE, deleteNote, makeFocus, sendFeedback } from "./use-coaching";
 
 type Vote = "up" | "down" | null;
@@ -47,15 +48,17 @@ function objList(v: unknown): Record<string, unknown>[] {
     : [];
 }
 
-export function formatNoteDate(iso: string): string {
+// Printed in the trader's Settings zone (never the browser's own clock), so the
+// server and browser renders match and the time carries its zone label.
+export function formatNoteDate(iso: string, timeZone: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
+  return formatDate(d, timeZone, "weekday");
 }
-function formatNoteTime(iso: string): string {
+function formatNoteTime(iso: string, timeZone: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return formatTime(d, timeZone);
 }
 
 export function SampleBadge() {
@@ -365,6 +368,7 @@ function FocusBox({
 }
 
 export function CoachNote({ note, compact, onFeedback, onDelete, onFocus, focusLabel }: CoachNoteProps) {
+  const timeZone = useTimeZone();
   const c = note.content;
   const demo = note.source === "demo";
   const [showAll, setShowAll] = React.useState(false);
@@ -505,8 +509,8 @@ export function CoachNote({ note, compact, onFeedback, onDelete, onFocus, focusL
       <NoteActions note={note} demo={demo} onFeedback={onFeedback} onDelete={onDelete} />
       <p className="text-2xs text-muted-foreground">
         {note.kind === "suggestions" || note.kind === "clusters"
-          ? `From ${formatNoteDate(note.createdAt)}`
-          : `Written ${formatNoteTime(note.createdAt)}`}
+          ? `From ${formatNoteDate(note.createdAt, timeZone)}`
+          : `Written ${formatNoteTime(note.createdAt, timeZone)}`}
       </p>
     </div>
   );

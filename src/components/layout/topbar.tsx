@@ -19,11 +19,16 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
 interface TopbarProps {
-  user: { email: string; displayName: string | null; plan: string; billingStatus: string };
+  user: { email: string; displayName: string | null };
+  /** Worked out on the server so it always agrees with the trial pill and the
+   *  Billing page ("Pro trial" while a free account is on its trial). */
+  planBadge: { label: string; tone: "trial" | "free" | "paid" };
   trialDaysLeft: number | null;
+  /** On the trial's last day: "Trial ends today at 04:00" in the trader's zone. */
+  trialEndsLabel?: string | null;
 }
 
-export function Topbar({ user, trialDaysLeft }: TopbarProps) {
+export function Topbar({ user, planBadge, trialDaysLeft, trialEndsLabel }: TopbarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -68,13 +73,15 @@ export function Topbar({ user, trialDaysLeft }: TopbarProps) {
           <Link href="/settings/billing" className="hidden sm:block">
             <Badge variant="info" className="gap-1">
               <Sparkles className="h-3 w-3" />
-              {trialDaysLeft} days left in trial
+              {trialDaysLeft === 0
+                ? (trialEndsLabel ?? "Trial ends today")
+                : `${trialDaysLeft} day${trialDaysLeft === 1 ? "" : "s"} left in trial`}
             </Badge>
           </Link>
         )}
 
-        <Button asChild variant="secondary" size="sm" className="gap-1.5">
-          <Link href="/import">
+        <Button asChild variant="secondary" size="sm" className="h-11 min-w-11 gap-1.5 sm:h-8 sm:min-w-0">
+          <Link href="/import" aria-label="Import">
             <Upload className="h-4 w-4" />
             <span className="hidden sm:inline">Import</span>
           </Link>
@@ -90,7 +97,7 @@ export function Topbar({ user, trialDaysLeft }: TopbarProps) {
             aria-label="Account menu"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-11 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-accent focus-visible:outline-none sm:min-h-0 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-2xs font-semibold text-primary">
               {initials}
@@ -109,10 +116,12 @@ export function Topbar({ user, trialDaysLeft }: TopbarProps) {
                   <p className="truncate text-sm font-medium">{name}</p>
                   <p className="truncate text-2xs text-muted-foreground">{user.email}</p>
                   <Badge
-                    variant={user.plan === "free" ? "secondary" : "profit"}
-                    className="mt-1.5 capitalize"
+                    variant={
+                      planBadge.tone === "trial" ? "info" : planBadge.tone === "free" ? "secondary" : "profit"
+                    }
+                    className="mt-1.5"
                   >
-                    {user.plan} plan
+                    {planBadge.label}
                   </Badge>
                 </div>
                 <div className="p-1">

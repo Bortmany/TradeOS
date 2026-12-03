@@ -9,12 +9,14 @@
 
 import "server-only";
 import { z } from "zod";
-import { getTrades, getActiveRules, getLatestTradeDayKey } from "@/lib/data";
+import { getTrades, getLatestTradeDayKey } from "@/lib/data";
 import { etDateStartUtc, etDateEndUtc } from "@/lib/backtest/time";
 import { isDayKey, reportWindowKeys } from "@/lib/et-days";
 import { computeMetrics, byStrategy, bySession } from "@/lib/analytics";
-import { evaluateTrades, etDayKey } from "@/lib/rules/engine";
-import type { RuleLike } from "@/lib/rules/engine";
+import { etDayKey } from "@/lib/rules/engine";
+import { gradeTrades, type GradingInputs } from "@/lib/rules/grade";
+import { allEvals, summarizeAdherence } from "@/lib/rules/adherence";
+import { loadGradingInputs } from "@/lib/rules/grading-inputs";
 import { weekEndKey } from "@/lib/reviews";
 import { dailyPnlSeries, type DailyPnlPoint } from "@/lib/analytics/daily";
 import type { TradeRecord, PerformanceMetrics, BucketPerformance } from "@/lib/types";
@@ -26,7 +28,7 @@ export { dailyPnlSeries, type DailyPnlPoint };
 export type ReportPeriod = "day" | "week" | "month";
 
 export interface ComplianceSummary {
-  adherencePct: number; // 0-100, pass / (pass + fail)
+  adherencePct: number; // 0-100, rule adherence (shared severity-weighted definition, rules/adherence.ts)
   totalFails: number;
   topViolations: { ruleName: string; count: number }[];
 }
@@ -106,13 +108,13 @@ export async function buildReport(
   const endKey = anchorKey && isDayKey(anchorKey) ? anchorKey : etDayKey(new Date());
   const { startKey } = reportWindowKeys(period, endKey);
 
-  const [loaded, rules] = await Promise.all([
+  const [loaded, grading] = await Promise.all([
     getTrades(userId, {
       from: etDateStartUtc(startKey),
       to: etDateEndUtc(endKey),
       ...(accountId ? { accountId } : {}),
     }),
-    getActiveRules(userId),
+    loadGradingInputs(userId),
   ]);
 
   // Keep exactly the trades whose ET day is inside the window (the database
@@ -123,7 +125,7 @@ export async function buildReport(
     new Date(`${startKey}T12:00:00.000Z`),
     new Date(`${endKey}T12:00:00.000Z`),
     trades,
-    rules
+    grading
   );
   return { ...report, startKey, endKey };
 }
@@ -170,15 +172,15 @@ export async function buildWeekReport(
   const fetchTo = new Date(`${endKey}T00:00:00.000Z`);
   fetchTo.setUTCDate(fetchTo.getUTCDate() + 2);
 
-  const [loaded, rules] = await Promise.all([
+  const [loaded, grading] = await Promise.all([
     getTrades(userId, { from: fetchFrom, to: fetchTo, ...(accountId ? { accountId } : {}) }),
-    getActiveRules(userId),
+    loadGradingInputs(userId),
   ]);
 
   // Midday UTC of the Monday / Sunday — reads as the right calendar date anywhere.
   const from = new Date(`${weekKey}T12:00:00.000Z`);
   const to = new Date(`${endKey}T12:00:00.000Z`);
-  return { ...summarizeTrades("week", from, to, tradesInWeek(loaded, weekKey), rules), startKey: weekKey, endKey };
+  return { ...summarizeTrades("week", from, to, tradesInWeek(loaded, weekKey), grading), startKey: weekKey, endKey };
 }
 
 /** Aggregates an already-filtered set of trades into the report payload. */
@@ -187,7 +189,7 @@ function summarizeTrades(
   from: Date,
   to: Date,
   trades: TradeRecord[],
-  rules: RuleLike[]
+  grading: GradingInputs
 ): Omit<ReportData, "startKey" | "endKey"> {
   const closed = trades.filter((t) => t.exitTime !== null);
 
@@ -196,24 +198,21 @@ function summarizeTrades(
   const best = bySignedPnl.slice(0, 5);
   const worst = bySignedPnl.slice(-5).reverse().filter((t) => t.pnl < 0);
 
-  // Compliance — evaluate the whole window against the active rulebook.
-  const evaluations = evaluateTrades(trades, rules);
-  let pass = 0;
-  let fail = 0;
+  // Compliance — the window graded by the one shared grader (rulebook scope +
+  // screenshots), so it matches the Dashboard and Rule Engine. The window is
+  // whole ET days, so every account + day is complete.
+  const evaluations = gradeTrades(trades, grading.books, grading.ctxByTradeId);
   const violationCounts = new Map<string, number>();
-  for (const evs of Object.values(evaluations)) {
-    for (const e of evs) {
-      if (e.status === "pass") pass += 1;
-      else if (e.status === "fail") {
-        fail += 1;
-        violationCounts.set(e.ruleName, (violationCounts.get(e.ruleName) ?? 0) + 1);
-      }
+  for (const e of allEvals(evaluations)) {
+    if (e.status === "fail") {
+      violationCounts.set(e.ruleName, (violationCounts.get(e.ruleName) ?? 0) + 1);
     }
   }
-  const totalEvals = pass + fail;
+  // The one shared "Rule adherence" (severity-weighted), same as the Dashboard.
+  const adherence = summarizeAdherence(allEvals(evaluations));
   const compliance: ComplianceSummary = {
-    adherencePct: totalEvals > 0 ? (pass / totalEvals) * 100 : 100,
-    totalFails: fail,
+    adherencePct: adherence.pct,
+    totalFails: adherence.failCount,
     topViolations: Array.from(violationCounts.entries())
       .map(([ruleName, count]) => ({ ruleName, count }))
       .sort((a, b) => b.count - a.count)

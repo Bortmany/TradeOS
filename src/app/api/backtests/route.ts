@@ -14,11 +14,11 @@ import { getTrades } from "@/lib/data";
 import { parseRuleConfig } from "@/lib/rules/config";
 import type { EvalContext, RuleLike } from "@/lib/rules/engine";
 import { refuseDemo } from "@/lib/demo-guard";
+import { apiErrorResponse } from "@/lib/api-error";
 import {
   ReplayConfigSchema,
   SimConfigSchema,
   type Candle,
-  type Plan,
   type RuleType,
   type Severity,
 } from "@/lib/types";
@@ -41,6 +41,14 @@ const schema = z.discriminatedUnion("kind", [
   SimConfigSchema.extend(nameFields),
 ]);
 
+// Shown (and stored on the failed run) when the simulation engine throws. The
+// engine's own error text stays in the server log, never in the browser.
+const SIMULATION_FAILED =
+  "This test couldn't run on that data. Check the settings or try another dataset.";
+
+/** Shown beside the date boxes (and by the server) when From is after To. */
+const FROM_AFTER_TO = "From must be before To.";
+
 const TRADE_QUERY_CAP = 10000; // getTrades' hard take — surfaced as `truncated`
 const MAX_RUNS_PER_USER = 200; // total recorded tests — rate limits bound only the rate
 
@@ -56,7 +64,7 @@ export const POST = withUser(async (user, req: Request) => {
     );
   }
 
-  if (!hasFeature(user.plan as Plan, user.billingStatus, "backtesting")) {
+  if (!hasFeature(user, "backtesting")) {
     return NextResponse.json(
       { ok: false, error: "Backtesting is a Pro feature. Upgrade to run strategy tests." },
       { status: 403 }
@@ -79,6 +87,15 @@ export const POST = withUser(async (user, req: Request) => {
     }
 
     if (d.kind === "replay") {
+      // Plain YYYY-MM-DD dates compare correctly as strings. A window that
+      // ends before it starts would only ever record an empty test.
+      if (d.from && d.to && d.from > d.to) {
+        return NextResponse.json(
+          { ok: false, error: FROM_AFTER_TO, field: "from" },
+          { status: 400 }
+        );
+      }
+
       // Ownership-check every referenced id before touching data.
       if (d.accountId) {
         const account = await prisma.tradingAccount.findFirst({
@@ -196,8 +213,10 @@ export const POST = withUser(async (user, req: Request) => {
       });
       return NextResponse.json({ ok: true, id: run.id });
     } catch (engineErr) {
-      // Record the failed attempt so the portal history stays honest.
-      const message = engineErr instanceof Error ? engineErr.message : "Simulation failed.";
+      // Record the failed attempt so the portal history stays honest. The
+      // detail is logged server-side only; the trader sees a plain message.
+      console.error("[backtests] simulation failed:", engineErr);
+      const message = SIMULATION_FAILED;
       await prisma.backtestRun.create({
         data: {
           userId: user.id,
@@ -213,13 +232,8 @@ export const POST = withUser(async (user, req: Request) => {
       return NextResponse.json({ ok: false, error: message }, { status: 400 });
     }
   } catch (err) {
-    const message =
-      err instanceof z.ZodError
-        ? "Please check the backtest settings."
-        : err instanceof Error
-          ? err.message
-          : "Failed.";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    // Plain message out, raw detail logged on the server (never echoed).
+    return apiErrorResponse(err, { validationMessage: "Please check the backtest settings." });
   }
 });
 

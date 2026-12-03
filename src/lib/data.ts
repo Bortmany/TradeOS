@@ -5,7 +5,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import type { TradeRecord, AssetClass, Side, TradeSource, Severity, RuleType } from "@/lib/types";
+import type { TradeRecord, AssetClass, Side, TradeSource } from "@/lib/types";
 import {
   computeMetrics,
   buildEquityCurve,
@@ -17,8 +17,10 @@ import {
   bySymbol,
 } from "@/lib/analytics";
 import { dailyPnlSeries } from "@/lib/analytics/daily";
-import { evaluateTrades, type RuleLike, type EvalResult } from "@/lib/rules/engine";
-import { parseRuleConfig } from "@/lib/rules/config";
+import type { DrawdownBase } from "@/lib/analytics/drawdown-display";
+import type { RuleLike, EvalResult } from "@/lib/rules/engine";
+import { gradeTrades, ruleWeights, tradeCompliance, type GradingInputs } from "@/lib/rules/grade";
+import { loadGradingInputs } from "@/lib/rules/grading-inputs";
 import { computeDisciplineScore } from "@/lib/discipline/score";
 import { etDayKey } from "@/lib/rules/engine";
 import { etDateStartUtc, etDateEndUtc } from "@/lib/backtest/time";
@@ -223,7 +225,10 @@ export async function getTradesPage(
   ]);
 
   const hasMore = found.length > limit;
-  const rows = (hasMore ? found.slice(0, limit) : found).map(mapTrade);
+  const page = (hasMore ? found.slice(0, limit) : found).map(mapTrade);
+  // Each row's score and breach count are graded live (same grader as the
+  // saved grades), so a row can never show a stale figure.
+  const rows = withLiveCompliance(page, await gradeInContext(userId, page));
   const last = rows[rows.length - 1];
   return {
     rows,
@@ -276,36 +281,74 @@ export async function getLatestTradeDayKey(
   return latest ? etDayKey(latest.entryTime) : null;
 }
 
-// Build the active RuleLike[] for a user (respecting rulebook scope at a coarse
-// level — 'all' books always apply; scoped books are filtered by the caller when
-// needed). For dashboards we evaluate against all active rules.
+// The active rules across the user's active rulebooks, flattened (rulebook
+// scope is NOT applied here — grading goes through `gradeTrades`, which does).
 export async function getActiveRules(userId: string): Promise<RuleLike[]> {
-  const books = await prisma.ruleBook.findMany({
-    where: { userId, isActive: true },
-    include: { rules: { where: { isActive: true }, orderBy: { order: "asc" } } },
-  });
-  const rules: RuleLike[] = [];
-  for (const book of books) {
-    for (const r of book.rules) {
-      rules.push({
-        id: r.id,
-        name: r.name,
-        type: r.type as RuleType,
-        severity: r.severity as Severity,
-        weight: r.weight,
-        config: safeConfig(r.type as RuleType, r.config),
-      });
-    }
-  }
-  return rules;
+  const { books } = await loadGradingInputs(userId);
+  return books.flatMap((b) => b.rules);
 }
 
-function safeConfig(type: RuleType, raw: string): unknown {
-  try {
-    return parseRuleConfig(type, JSON.parse(raw));
-  } catch {
-    return {};
+/** Live grading result for some trades, through the one shared grader. */
+export interface LiveGrades {
+  evaluations: Record<string, EvalResult[]>;
+  compliance: Record<string, { complianceScore: number; violationCount: number }>;
+  /** rule id -> the Weight that rule carries in the per-trade grade above. */
+  weights: Record<string, number>;
+}
+
+/**
+ * Grade `targets` live with exactly the result the saved grades would hold.
+ * Day-context rules need every trade of the same account on the same ET day,
+ * so those siblings are loaded (user-scoped) and graded alongside; only the
+ * targets' results are returned. Used by the journal rows, the trade page and
+ * the coach inputs, so none of them can show a stale saved grade.
+ */
+export async function gradeInContext(
+  userId: string,
+  targets: TradeRecord[],
+  inputs?: GradingInputs
+): Promise<LiveGrades> {
+  const out: LiveGrades = { evaluations: {}, compliance: {}, weights: {} };
+  if (targets.length === 0) return out;
+  const grading = inputs ?? (await loadGradingInputs(userId));
+
+  const pairs = new Map<string, { accountId: string; day: string }>();
+  for (const t of targets) {
+    const day = etDayKey(t.entryTime);
+    pairs.set(`${t.accountId}|${day}`, { accountId: t.accountId, day });
   }
+  const siblings =
+    grading.activeRuleCount === 0
+      ? []
+      : (
+          await prisma.trade.findMany({
+            where: {
+              userId,
+              OR: [...pairs.values()].map((p) => ({
+                accountId: p.accountId,
+                entryTime: { gte: etDateStartUtc(p.day), lte: etDateEndUtc(p.day) },
+              })),
+            },
+          })
+        ).map(mapTrade);
+
+  const all = gradeTrades(siblings, grading.books, grading.ctxByTradeId);
+  const weights = ruleWeights(grading.books);
+  out.weights = Object.fromEntries(weights);
+  for (const t of targets) {
+    const evals = all[t.id] ?? [];
+    out.evaluations[t.id] = evals;
+    out.compliance[t.id] = tradeCompliance(evals, weights);
+  }
+  return out;
+}
+
+/** Copy live compliance figures onto trade records (saved ones may lag). */
+export function withLiveCompliance(trades: TradeRecord[], grades: LiveGrades): TradeRecord[] {
+  return trades.map((t) => {
+    const c = grades.compliance[t.id];
+    return c ? { ...t, complianceScore: c.complianceScore, violationCount: c.violationCount } : t;
+  });
 }
 
 export interface DashboardData {
@@ -327,6 +370,8 @@ export interface DashboardData {
   dailyPnl: ReturnType<typeof dailyPnlSeries>;
   /** Up to 5 failed rule checks, newest trade first, with the trade they belong to. */
   recentViolations: RecentViolation[];
+  /** What metrics.maxDrawdownPct was measured against (see drawdown-display.ts). */
+  drawdownBase: DrawdownBase;
 }
 
 /** One failed rule check plus enough of its trade to read like a journal entry. */
@@ -371,19 +416,28 @@ export async function getDashboardData(
   userId: string,
   accountId?: string
 ): Promise<DashboardData> {
-  const [account, trades, rules] = await Promise.all([
+  const [account, trades, grading, allBalances] = await Promise.all([
     accountId ? prisma.tradingAccount.findFirst({ where: { id: accountId, userId } }) : null,
     getTrades(userId, accountId ? { accountId } : {}),
-    getActiveRules(userId),
+    loadGradingInputs(userId),
+    // "All accounts": the drawdown % is measured against the combined starting
+    // balance of the trader's own accounts (the same accounts getTrades reads).
+    accountId
+      ? null
+      : prisma.tradingAccount.aggregate({ where: { userId }, _sum: { startingBalance: true } }),
   ]);
 
   const closed = trades.filter((t) => t.exitTime !== null);
   const startingBalance = account?.startingBalance ?? 0;
-  const evaluations = evaluateTrades(trades, rules);
+  const drawdownStart = accountId ? startingBalance : allBalances?._sum.startingBalance ?? 0;
+  // The one shared grader (rulebook scope + screenshots), the same one the
+  // saved grades on the Rule Engine page come from. Whole accounts are loaded,
+  // so every account + ET day is complete.
+  const evaluations = gradeTrades(trades, grading.books, grading.ctxByTradeId);
   const discipline = computeDisciplineScore({ trades, evaluations });
 
   return {
-    metrics: computeMetrics(closed),
+    metrics: computeMetrics(closed, drawdownStart),
     equity: buildEquityCurve(closed, startingBalance),
     drawdown: computeDrawdownSeries(buildEquityCurve(closed, startingBalance)),
     discipline,
@@ -394,10 +448,11 @@ export async function getDashboardData(
     bySymbol: bySymbol(closed),
     tradeCount: trades.length,
     openCount: trades.length - closed.length,
-    activeRuleCount: rules.length,
+    activeRuleCount: grading.activeRuleCount,
     evaluations,
     dailyPnl: dailyPnlSeries(trades),
     recentViolations: recentViolationsOf(trades, evaluations),
+    drawdownBase: drawdownStart > 0 ? "balance" : "profit",
   };
 }
 

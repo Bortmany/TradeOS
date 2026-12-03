@@ -75,7 +75,7 @@ export async function runWeeklyCoaching(
           trades: { some: { entryTime: { gte: from, lte: to } } },
         },
         orderBy: { createdAt: "asc" },
-        select: { id: true, email: true, plan: true, billingStatus: true, coachingWeeklyEmail: true },
+        select: { id: true, email: true, plan: true, billingStatus: true, trialEndsAt: true, coachingWeeklyEmail: true },
       });
       result.eligible = users.length;
 
@@ -88,7 +88,7 @@ export async function runWeeklyCoaching(
         if ((failedAttempts.get(attemptKey) ?? 0) >= MAX_FAILED_ATTEMPTS_PER_WEEK) continue;
         try {
           const r = await generateCoachingNote(
-            { id: u.id, email: u.email, plan: u.plan, billingStatus: u.billingStatus },
+            { id: u.id, email: u.email, plan: u.plan, billingStatus: u.billingStatus, trialEndsAt: u.trialEndsAt },
             { kind: "weekly" },
             { scheduled: true, now }
           );

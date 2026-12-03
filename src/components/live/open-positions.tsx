@@ -231,6 +231,50 @@ function PositionTable({ positions }: { positions: PositionViewJson[] }) {
   const unpriced = positions.filter((p) => p.openPnl == null).length;
   return (
     <div className="space-y-2">
+      {/* Phone layout: one stacked card per position, every value labelled. */}
+      <ul className="divide-y divide-border rounded-lg border border-border sm:hidden">
+        {positions.map((p) => (
+          <li key={p.id} className="space-y-2 px-3 py-3">
+            <div className="flex items-center gap-2">
+              <span className="font-medium">{p.symbol}</span>
+              <Badge variant="outline">{p.side === "long" ? "Long" : "Short"}</Badge>
+              <span className="ms-auto">{pnlCell(p)}</span>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+              <div className="min-w-0">
+                <dt className="text-2xs uppercase tracking-wide text-muted-foreground">Account</dt>
+                <dd className="truncate">{p.accountName}</dd>
+              </div>
+              <div>
+                <dt className="text-2xs uppercase tracking-wide text-muted-foreground">Size</dt>
+                <dd className="tabular">{p.size}</dd>
+              </div>
+              <div>
+                <dt className="text-2xs uppercase tracking-wide text-muted-foreground">Avg price</dt>
+                <dd className="tabular">{price(p.avgPrice)}</dd>
+              </div>
+              <div>
+                <dt className="text-2xs uppercase tracking-wide text-muted-foreground">Last price</dt>
+                <dd className="tabular">
+                  {p.lastPrice == null ? "—" : price(p.lastPrice)}
+                  {p.priceSource === "bar" && p.lastPrice != null && (
+                    <span className="ms-1 text-2xs text-muted-foreground">(1-min)</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+        {positions.length >= 2 && (
+          <li className="flex items-center justify-between px-3 py-3">
+            <span className="text-sm text-muted-foreground">Open P&amp;L total</span>
+            <span className={cn("text-base font-semibold tabular", pnlColor(total(positions)))}>
+              {formatCurrency(total(positions))}
+            </span>
+          </li>
+        )}
+      </ul>
+      <div className="hidden sm:block">
       <Table>
         <TableHeader>
           <TableRow>
@@ -275,6 +319,7 @@ function PositionTable({ positions }: { positions: PositionViewJson[] }) {
           )}
         </TableBody>
       </Table>
+      </div>
       {unpriced > 0 && (
         <p className="flex items-center gap-1 text-xs text-warning">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />

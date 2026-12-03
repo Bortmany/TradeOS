@@ -3,14 +3,16 @@
 // overall discipline rating and fills a `breakdown` array so every number can be
 // traced back to its inputs.
 //
-//   ruleAdherence      — % of weighted rule evaluations that passed
+//   ruleAdherence      — severity-weighted % of rule checks that passed
+//                        (the shared definition in rules/adherence.ts)
 //   riskDiscipline     — loss control + drawdown behavior (from trade P&L)
 //   emotionalDiscipline— emotion tags (revenge/fomo/greedy penalize)
 //   consistency        — daily-P&L variance + day-to-day win-rate stability
 
-import { clamp, parseTags } from "@/lib/utils";
-import type { DisciplineScore, Severity, TradeRecord } from "@/lib/types";
+import { clamp, formatCurrency, parseTags } from "@/lib/utils";
+import type { DisciplineScore, TradeRecord } from "@/lib/types";
 import type { EvalResult } from "@/lib/rules/engine";
+import { allEvals, summarizeAdherence } from "@/lib/rules/adherence";
 
 // Component blend weights (sum to 1).
 const WEIGHTS = {
@@ -19,9 +21,6 @@ const WEIGHTS = {
   emotionalDiscipline: 0.2,
   consistency: 0.2,
 } as const;
-
-// Severity → weight used for the adherence roll-up.
-const SEVERITY_WEIGHT: Record<Severity, number> = { low: 1, medium: 2, high: 3 };
 
 const NEGATIVE_EMOTIONS = new Set(["fomo", "greedy", "revenge", "fearful", "impatient", "bored", "hesitant"]);
 
@@ -90,30 +89,16 @@ function ruleAdherence(evaluations: Record<string, EvalResult[]>): {
   detail: string;
   applicable: number;
 } {
-  let passWeight = 0;
-  let totalWeight = 0;
-  let passCount = 0;
-  let applicable = 0;
-  for (const results of Object.values(evaluations)) {
-    for (const r of results) {
-      if (r.status === "not_applicable") continue;
-      const w = SEVERITY_WEIGHT[r.severity];
-      totalWeight += w;
-      applicable += 1;
-      if (r.status === "pass") {
-        passWeight += w;
-        passCount += 1;
-      }
-    }
-  }
-  if (applicable === 0) {
+  // The one shared definition (`rules/adherence.ts`), so every page that shows
+  // "Rule adherence" shows this same number.
+  const a = summarizeAdherence(allEvals(evaluations));
+  if (a.checks === 0) {
     return { score: 100, detail: "No applicable rule evaluations — nothing to violate.", applicable: 0 };
   }
-  const score = round((100 * passWeight) / totalWeight);
   return {
-    score,
-    detail: `${passCount}/${applicable} rule checks passed (severity-weighted ${passWeight}/${totalWeight}).`,
-    applicable,
+    score: a.pct,
+    detail: `${a.passCount}/${a.checks} rule checks passed (severity-weighted ${a.passWeight}/${a.totalWeight}).`,
+    applicable: a.checks,
   };
 }
 
@@ -164,7 +149,7 @@ function riskDiscipline(trades: TradeRecord[]): { score: number; detail: string 
   const score = round(100 * (0.6 * controlRate + 0.4 * ddScore));
   return {
     score,
-    detail: `Loss control ${(controlRate * 100).toFixed(0)}% (${controlDetail}); max drawdown $${Math.round(maxDD).toLocaleString("en-US")}.`,
+    detail: `Loss control ${(controlRate * 100).toFixed(0)}% (${controlDetail}); max drawdown ${formatCurrency(Math.round(maxDD)).replace(/\.00$/, "")}.`,
   };
 }
 

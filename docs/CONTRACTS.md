@@ -63,7 +63,15 @@ Pure, deterministic, no DB access. Files: `metrics.ts`, `equity.ts`,
 `buckets.ts`, `drawdown.ts`, `index.ts` (barrel).
 
 Exports (exact names):
-- `computeMetrics(trades: TradeRecord[]): PerformanceMetrics`
+- `computeMetrics(trades: TradeRecord[], startingBalance?: number): PerformanceMetrics`
+  — `maxDrawdown` is the biggest peak-to-trough fall in currency (the curve
+  starts at `startingBalance`, so a first-trade loss counts). `maxDrawdownPct` is
+  that fall as a share of the running peak BALANCE (starting balance + realized
+  P&L); with no starting balance (0) it is the share of the best profit so far.
+  `getDashboardData` passes the account's starting balance, or for "All
+  accounts" the sum of the trader's own accounts' starting balances, and returns
+  `drawdownBase` ("balance" | "profit"). Dashboard and Analytics both print it
+  through `drawdownTile` (`analytics/drawdown-display.ts`) — one display rule.
 - `buildEquityCurve(trades: TradeRecord[], startingBalance?: number): EquityPoint[]`
 - `computeDrawdownSeries(equity: EquityPoint[]): { time: number; drawdown: number }[]`
 - `byHourOfDay(trades): BucketPerformance[]` (keys "09:00".."15:00" ET)
@@ -94,12 +102,54 @@ Exports:
    (keyed by trade.id; groups by account+ET-day internally)
 - `computeDisciplineScore(args: { trades: TradeRecord[];
    evaluations: Record<string, EvalResult[]> }): DisciplineScore`
-   (deterministic; ruleAdherence = % passing weighted evals; riskDiscipline from
+   (deterministic; ruleAdherence = `summarizeAdherence(...).pct`, the shared
+   severity-weighted pass share — see "Rule adherence" below; riskDiscipline from
    risk/loss-limit rules + drawdown behavior; emotionalDiscipline from emotions
    tags — revenge/fomo/greedy penalize; consistency from daily-pnl variance &
    win-rate stability. Each 0..100. `overall` = weighted blend. Fill `breakdown`.)
+- `gradeTrades(trades, books: GradingBook[], ctxByTradeId?): Record<string, EvalResult[]>`
+   (`rules/grade.ts`, pure) — THE grading function. Each active rulebook is run
+   with `evaluateTrades` on its own scoped trades (`scopeTrades`: `all` | `strategy`
+   = `strategyTag === scopeValue` | `account` = `accountId === scopeValue`; no
+   `scopeValue` = no trades), with screenshot presence in `ctxByTradeId`. A trade
+   no rulebook covers has no entry. `trades` must hold complete account + ET days.
+   `tradeCompliance(evals, ruleWeights(books))` gives the per-trade
+   `complianceScore` (rule-weight pass rate, 100 when nothing applied) and
+   `violationCount`. Inputs come from `loadGradingInputs(userId)`
+   (`rules/grading-inputs.ts`: active rulebooks oldest first, active rules by
+   `order`, configs via `coerceConfig` so a broken config is "not evaluated",
+   screenshot trade ids, `activeRuleCount`).
+   **One source of truth:** the saved grades (`recomputeUserCompliance`) and
+   every live grading path use it, so for the same trades every page agrees:
+   Dashboard and Analytics (`getDashboardData`), the Rule Engine page
+   (`getRuleBooksWithStats`, now graded live, no longer read from saved rows),
+   the trade page (`getTradeDetail`) and journal rows (`getTradesPage`) — both
+   graded live via `gradeInContext` in `data.ts`, which loads each target's
+   same-account, same-ET-day trades — period reports and the weekly review
+   (`buildReport` / `buildWeekReport`), and the coach inputs
+   (`buildCoachingContext`). Saved rows (alerts, `DisciplineSnapshot`,
+   `Trade.complianceScore`) are refreshed by every write that changes grading:
+   trade create / edit / delete, CSV import, broker sync, sample data load /
+   clear, rule and rulebook create / edit / delete, screenshot add / remove, and
+   trading-account delete. A failed refresh is logged server-side
+   (`recomputeCompliance`) and retried by the next change; screens never show
+   the stale copy because they grade live. Pinned by `test/grading-agreement.test.ts`.
+- **Rule adherence — one definition** (`rules/adherence.ts`, pure):
+   `summarizeAdherence(evals) -> { pct, passCount, failCount, checks, passWeight, totalWeight }`.
+   `pct` = share of applicable checks that passed, weighted by rule severity
+   (low 1, medium 2, high 3), rounded to a whole number; `not_applicable` is
+   skipped; 100 with `checks = 0` (screens show "Not scored yet"). Canonical
+   because it is what the discipline score's `ruleAdherence` has always meant
+   (stored snapshots unchanged). Every screen labelled "Rule adherence" shows
+   this number: the Dashboard discipline breakdown, the Rule Engine (overall,
+   per rulebook, per rule — for one rule it equals the plain pass share),
+   period reports and the weekly review (`ComplianceSummary.adherencePct`), and
+   the coach inputs (`discipline.ruleAdherence`). The simple pass count stays
+   visible as "N pass · N fail" / "Rules broken", never under the adherence
+   name. Pinned by `test/qa-round3.test.ts`. The per-trade `complianceScore`
+   (rule `weight` pass share) is a different number with a different name.
 - `recomputeUserCompliance(userId: string): Promise<void>` — loads the user's
-   trades + active rulebooks (respecting `RuleBook.scope`), runs `evaluateTrades`,
+   trades + active rulebooks (respecting `RuleBook.scope`), runs `gradeTrades`,
    upserts `RuleEvaluation` rows (unique [tradeId,ruleId]), updates each trade's
    `complianceScore`/`violationCount`/`isWin`, and upserts `DisciplineSnapshot`
    rows for day/week/month/all periods (`breakdown` JSON-stringified). Uses prisma.
@@ -315,7 +365,7 @@ Exports (exact names):
 
 Feature gating: `PlanFeatures.backtesting` (free: false, pro/elite: true),
 enforced at the `/backtest` page AND both POST routes (`/api/backtests`,
-`/api/backtests/datasets`). Caps: 2 MB `csvText`, 25k candles per dataset,
+`/api/backtests/datasets`), plus `PATCH /api/backtests/[id]` (edit; DELETE is never gated). Caps: 2 MB `csvText`, 25k candles per dataset,
 **20 datasets and 200 recorded runs per user** (total storage, not just rate),
 run creation 20/10min, dataset upload 10/10min. The profile export includes
 dataset METADATA only — candle blobs are excluded by design. Tests:
@@ -688,8 +738,79 @@ Windows: suggestions/clusters = last 30 ET days; day = that ET day; trade = 30 d
 
 ### Caps and cache
 
-Per-user daily cap = `coachingDailyCapFor(plan, billingStatus)`: `effectivePlan`, then `AI_DAILY_CAP_FREE|PRO|ELITE` (3 / 10 / 25; 0 = no coaching on that plan), then `min` with `AI_DAILY_CAP_PER_USER` only when that is set. `reserve()` counts `scheduled = false` rows per user over 24 h and all rows for the global cap (`AI_DAILY_CAP_GLOBAL`, 500); `dailyCap === null` skips the per-user gate. Cache: sha256 over the exact payload sent plus kind, subject and model; a hit within `AI_CACHE_HOURS` (24) bumps `servedCount`, makes no call and writes no `AiUsage` row. `max_tokens` is 500, 700 for the weekly note.
+Per-user daily cap = `coachingDailyCapFor({ plan, billingStatus, trialEndsAt })`: `effectivePlan` (an ended free trial gets the Starter cap), then `AI_DAILY_CAP_FREE|PRO|ELITE` (3 / 10 / 25; 0 = no coaching on that plan), then `min` with `AI_DAILY_CAP_PER_USER` only when that is set. `reserve()` counts `scheduled = false` rows per user over 24 h and all rows for the global cap (`AI_DAILY_CAP_GLOBAL`, 500); `dailyCap === null` skips the per-user gate. Cache: sha256 over the exact payload sent plus kind, subject and model; a hit within `AI_CACHE_HOURS` (24) bumps `servedCount`, makes no call and writes no `AiUsage` row. `max_tokens` is 500, 700 for the weekly note.
 
 ### What is sent to Anthropic
 
 Aggregated discipline numbers, trade counts, anonymous "Rule N" breach counts, the tone line and focus-area labels from fixed server-side maps, and (day / suggestions / weekly only) the coach's own previous focus sentence with done flag and age. Never: names, emails, ids, account names, symbols, prices, dollar P&L, custom rule names, journal notes, "why I entered", emotion text, screenshots, weekly-review answers.
+
+## API validation errors (`src/lib/api-error.ts`)
+A failed zod check answers `{ ok: false, error }` with status 400. A route that
+passes `fieldLabels` (trades create/PATCH, accounts) answers instead with a
+sentence naming the field and the problem plus the field's key —
+`{ ok: false, error: "Quantity must be more than 0.", field: "quantity" }` — so
+the form can show it beside that box. The submitted value is never quoted.
+
+## Manual trade times (`POST /api/trades`)
+`entryTime` / `exitTime` may be a wall-clock reading with no zone
+(`"2026-11-19T10:00"`, what a datetime-local box sends); it is read in the
+trader's Settings zone (`User.timezone`) via `zonedWallTimeToUtc` in
+`src/lib/utils.ts` — never the browser's or server's clock — and follows
+daylight saving (a doubled fall-back time takes the first). A time that never
+shows on the clock that day (the spring-forward hour, e.g. 02:30 on 8 Mar 2026
+in New York, found by `isSkippedWallTime`) is refused with a 400 naming the
+box: "Entry time 02:30 doesn't exist on that day — the clocks go forward an
+hour then. …". (`zonedWallTimeToUtc` itself still moves such a time forward
+for any other caller.) A timestamp that carries its own zone (`Z`,
+`+04:00`) is kept as that instant. An empty `exitTime` means an open trade.
+
+## Health check database status (`/api/health`)
+`checks.database`: `ok` (reachable AND the tables exist — one row read from
+`User`), `not-set-up` (reachable but empty, e.g. a fresh SQLite file), or
+`unreachable`. Either failure makes the probe 503.
+
+## Rulebook scope ownership (`/api/rulebooks` POST / PATCH)
+A rulebook with `scope: "account"` must name one of the signed-in trader's own
+accounts in `scopeValue`; another user's account id (or a made-up one) answers
+404 `{ ok: false, error: "Account not found.", field: "scopeValue" }` exactly
+like a missing account, and nothing is saved. `scope: "strategy"` takes a
+free-text strategy tag (a label, not a record id), so there is nothing to own.
+Only an account or strategy scope stores a `scopeValue`: an "All trades" book
+always saves `null` (a value sent with it is dropped), and a PATCH that changes
+the scope without sending a new value clears the old one. Whenever the final
+scope is `account` and a value is sent or kept, ownership is checked as above.
+The Rule Engine never shows a raw id: `getRuleBooksWithStats` returns each
+book's `scopeLabel` ("Account: <name>", "Account: account removed" once the
+account is gone, "Strategy: <tag>", "All trades") plus the pick-list sources —
+`accounts` (the trader's own, by name) and `strategies` (tags already on their
+trades; a new tag can still be typed).
+
+## The two rule weightings, shown on screen (`src/lib/rules/explain.ts`)
+Rule adherence counts each check by severity (Low ×1, Medium ×2, High ×3); a
+trade's compliance score counts each rule by its `weight` field. Neither number
+changed. Every rule row (Rule Engine, rule dialog, trade page) shows both in
+plain words — "Counts ×3 in Rule adherence (High)" and "Weight in trade grade:
+1" — built from `SEVERITY_WEIGHT` and the rule's weight, and a "How this is
+worked out" line sits beside Rule adherence (`ADHERENCE_HOW`) and beside the
+trade's compliance score (`TRADE_GRADE_HOW`). `LiveGrades.weights` (rule id ->
+weight) carries the weights the trade grade used to the trade page. Pinned by
+`test/qa-round4.test.ts`.
+
+## Replay test window (`POST /api/backtests`, kind `replay`)
+`from` after `to` answers 400 `{ ok: false, error: "From must be before To.",
+field: "from" }` and records nothing; the dialog shows the same sentence
+beside the date boxes before sending. Same day for both is allowed.
+
+## Money display (`formatCurrency` in `src/lib/utils.ts`)
+A value that rounds to zero at the shown precision (including `-0`) prints as
+"$0.00" (compact: "$0"), never "-$0.00". The discipline breakdown's drawdown
+reads as money ("max drawdown $1,100.").
+
+## Plans, trials and access (`src/lib/billing/plans.ts`)
+
+Every access decision (pages, API gates, limits, the AI coach cap) goes through `effectivePlan(subject, now?)`, `hasFeature(subject, feature, now?)` and `withinLimit(subject, feature, current, now?)`, where `subject = { plan, billingStatus, trialEndsAt }` (a signed-in `SessionUser` fits as-is; `trialEndsAt` is required so no caller can forget it).
+
+- **Free trial** = `plan "free"` + `billingStatus "trialing"`. It lasts to the END of the UTC calendar day of `trialEndsAt` (`TRIAL_TIME_ZONE = "UTC"`, `trialAccessEndsAt` = 00:00 UTC the next day). Before that: Pro access; `freeTrialState` gives `daysLeft` in whole UTC days (0 = "Trial ends today"). After it, or with no recorded end date: Starter access, `kind: "ended"`, and no countdown anywhere. No background job is needed — the stored `billingStatus` stays `"trialing"`; the end is read from the date on every request.
+- **Paid accounts** (`pro`/`elite`) are never affected by trial dates: `trialing` or `active` keeps the plan; `past_due`/`canceled` fall to Starter (unchanged). The top-bar countdown is for free trials only.
+- **Downgrade rule — nothing is deleted.** When access drops to Starter (trial ended or subscription lapsed) everything already saved stays: extra accounts, rulebooks and rules keep working and keep grading trades; prop trackers keep showing; saved backtests are kept and stay viewable read-only (the Backtesting list names how many are saved and lists them to open; a test's own page shows its full results with an upgrade note; renaming / editing notes is refused — `PATCH /api/backtests/[id]` answers 403 — while deleting stays allowed). Only NEW Pro-only actions are refused: adding accounts, rulebooks or rules past Starter's caps, new prop trackers, new backtests and datasets, imports above 200 trades.
+

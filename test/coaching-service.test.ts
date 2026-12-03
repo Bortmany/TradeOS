@@ -62,7 +62,7 @@ async function makeUser(extra: Record<string, unknown> = {}, withTrades = true) 
       data: { ruleBookId: book.id, name: "PLANTED-RULE-NAME", type: "max_trades", config: JSON.stringify({ maxPerDay: 1 }) },
     });
   }
-  const user: CoachingUser = { id: u.id, email, plan: "pro", billingStatus: "active" };
+  const user: CoachingUser = { id: u.id, email, plan: "pro", billingStatus: "active", trialEndsAt: null };
   return { user, tradeIds: ids, accountId: acct.id };
 }
 
@@ -79,21 +79,21 @@ afterAll(async () => {
 
 describe("per-plan caps", () => {
   it("defaults to 3 / 10 / 25, trial gets Pro, canceled falls to free", () => {
-    expect(coachingDailyCapFor("free", "active")).toBe(3);
-    expect(coachingDailyCapFor("pro", "active")).toBe(10);
-    expect(coachingDailyCapFor("elite", "active")).toBe(25);
-    expect(coachingDailyCapFor("free", "trialing")).toBe(10);
-    expect(coachingDailyCapFor("elite", "canceled")).toBe(3);
+    expect(coachingDailyCapFor({ plan: "free", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(3);
+    expect(coachingDailyCapFor({ plan: "pro", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(10);
+    expect(coachingDailyCapFor({ plan: "elite", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(25);
+    expect(coachingDailyCapFor({ plan: "free", billingStatus: "trialing", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(10);
+    expect(coachingDailyCapFor({ plan: "elite", billingStatus: "canceled", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(3);
   });
   it("reads the plan env vars (0 allowed) and treats AI_DAILY_CAP_PER_USER as a ceiling only when set", () => {
     process.env.AI_DAILY_CAP_FREE = "0";
     process.env.AI_DAILY_CAP_PRO = "7";
-    expect(coachingDailyCapFor("free", "active")).toBe(0);
-    expect(coachingDailyCapFor("pro", "active")).toBe(7);
+    expect(coachingDailyCapFor({ plan: "free", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(0);
+    expect(coachingDailyCapFor({ plan: "pro", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(7);
     process.env.AI_DAILY_CAP_PER_USER = "5";
-    expect(coachingDailyCapFor("pro", "active")).toBe(5);
-    expect(coachingDailyCapFor("elite", "active")).toBe(5);
-    expect(coachingDailyCapFor("free", "active")).toBe(0);
+    expect(coachingDailyCapFor({ plan: "pro", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(5);
+    expect(coachingDailyCapFor({ plan: "elite", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(5);
+    expect(coachingDailyCapFor({ plan: "free", billingStatus: "active", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) })).toBe(0);
   });
 });
 

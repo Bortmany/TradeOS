@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { hasFeature } from "@/lib/billing/plans";
-import type { Plan } from "@/lib/types";
 import {
   getPropStatus,
   PROP_PRESETS,
@@ -130,7 +129,7 @@ export default async function PropPage() {
   }));
   // The server (POST /api/prop) is the real gate; this only decides which
   // control to show. Anyone without the feature sees a plain upgrade link.
-  const canTrack = hasFeature(user.plan as Plan, user.billingStatus, "propFirmModule");
+  const canTrack = hasFeature(user, "propFirmModule");
   const addTracker = canTrack ? (
     <AddTrackerDialog accounts={untracked} presets={presets} />
   ) : (

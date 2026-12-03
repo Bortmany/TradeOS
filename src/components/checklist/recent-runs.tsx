@@ -68,7 +68,8 @@ export function RecentRuns({
     setBusy(true);
     const res = await call(`/api/checklists/runs/${open.id}`, "DELETE");
     setBusy(false);
-    if (!res.ok) {
+    // A run already deleted elsewhere (404) is simply dropped from the list.
+    if (!res.ok && !res.gone) {
       setConfirming(false);
       setError("Couldn't delete that run. Try again.");
       return;

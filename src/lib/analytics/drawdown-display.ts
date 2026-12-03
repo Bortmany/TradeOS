@@ -2,11 +2,11 @@
 //
 // Display only: the stored numbers (maxDrawdown, maxDrawdownPct) are untouched.
 //
-// maxDrawdownPct is "the biggest fall as a share of the best profit at that
-// moment". That share is only a sensible thing to print while the fall stayed
-// within that profit (0-100%). When the best profit so far was tiny, or never
-// above zero, the share runs to hundreds of percent ("921.8% of peak profit"),
-// which tells the trader nothing, so the tile shows the dollar fall instead.
+// maxDrawdownPct is "the biggest fall as a share of the peak balance" when the
+// account has a starting balance (computeMetrics' startingBalance), else "as a
+// share of the best profit at that moment". The share is only printed while it
+// is a sensible 0-100%; otherwise (a tiny or never-positive profit peak) the
+// tile shows the dollar fall instead.
 
 import { formatCurrency, formatPercent } from "@/lib/utils";
 
@@ -17,15 +17,37 @@ export interface DrawdownTile {
   hint: string;
 }
 
-export function drawdownTile(maxDrawdown: number, maxDrawdownPct: number): DrawdownTile {
+/**
+ * What the percentage was measured against: "balance" when the account(s) have
+ * a starting balance (the share of the peak balance — the normal case), else
+ * "profit" (the share of the best profit so far).
+ */
+export type DrawdownBase = "balance" | "profit";
+
+/**
+ * The one display rule for max drawdown — the Dashboard tile AND the Analytics
+ * Drawdown card both call this, so the two pages always print the same thing.
+ */
+export function drawdownTile(
+  maxDrawdown: number,
+  maxDrawdownPct: number,
+  base: DrawdownBase = "profit"
+): DrawdownTile {
   const dollars = formatCurrency(-Math.abs(maxDrawdown));
+  const peak = base === "balance" ? "peak balance" : "peak profit";
   if (!(maxDrawdown > 0)) {
-    return { value: formatCurrency(0), hint: "No fall from your best profit yet" };
+    return {
+      value: formatCurrency(0),
+      hint: base === "balance" ? "No fall from your peak balance yet" : "No fall from your best profit yet",
+    };
   }
   if (Number.isFinite(maxDrawdownPct) && maxDrawdownPct > 0 && maxDrawdownPct <= 1) {
-    return { value: formatPercent(maxDrawdownPct), hint: `of peak profit · ${dollars}` };
+    return { value: formatPercent(maxDrawdownPct), hint: `of ${peak} · ${dollars}` };
   }
-  return { value: dollars, hint: "biggest fall from your best profit" };
+  return {
+    value: dollars,
+    hint: base === "balance" ? "biggest fall from your peak balance" : "biggest fall from your best profit",
+  };
 }
 
 /**

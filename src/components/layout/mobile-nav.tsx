@@ -4,47 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import {
-  LayoutDashboard,
-  BookOpen,
-  BarChart3,
-  ShieldCheck,
-  Trophy,
-  Menu,
-  FileText,
-  Wallet,
-  Settings,
-  CreditCard,
-  Upload,
-  ChevronRight,
-  ListChecks,
-  Calculator,
-  Sparkles,
-} from "lucide-react";
+import { Menu, ChevronRight } from "lucide-react";
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { PHONE_BAR, PHONE_MORE, phoneLabel } from "./nav-items";
 
-const ITEMS = [
-  { href: "/dashboard", label: "Home", icon: LayoutDashboard },
-  { href: "/journal", label: "Journal", icon: BookOpen },
-  { href: "/analytics", label: "Stats", icon: BarChart3 },
-  { href: "/rules", label: "Rules", icon: ShieldCheck },
-  { href: "/prop", label: "Prop", icon: Trophy },
-] as const;
-
-/** Pages reached through "More" (Import is also a top-bar button). */
-const MORE_ITEMS = [
-  { href: "/checklist", label: "Checklist", icon: ListChecks },
-  { href: "/size", label: "Position size", icon: Calculator },
-  { href: "/reports", label: "Reports", icon: FileText },
-  { href: "/coach", label: "Coach", icon: Sparkles },
-  { href: "/accounts", label: "Accounts", icon: Wallet },
-  { href: "/settings", label: "Settings", icon: Settings },
-  { href: "/settings/billing", label: "Billing & Plan", icon: CreditCard },
-  { href: "/import", label: "Import", icon: Upload },
-] as const;
-
-const MORE_PREFIXES = ["/checklist", "/size", "/reports", "/coach", "/accounts", "/settings", "/import"];
+// Both lists come from the one shared list the laptop sidebar also uses, so
+// every sidebar page is reachable here too (test/nav-destinations.test.ts).
+const ITEMS = PHONE_BAR.map((d) => ({ href: d.href, label: phoneLabel(d), icon: d.icon }));
+const MORE_ITEMS = PHONE_MORE.map((d) => ({ href: d.href, label: phoneLabel(d), icon: d.icon }));
+const MORE_PREFIXES = MORE_ITEMS.map((d) => d.href);
 
 function matches(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
@@ -128,7 +97,7 @@ export function MobileNav() {
         <DialogOverlay className={cn("bottom-auto top-0 md:hidden", ABOVE_BAR)} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          // Opening moves focus to the first row (Checklist); closing returns it
+          // Opening moves focus to the first row; closing returns it
           // to the More button (Radix does that part).
           onOpenAutoFocus={(e) => {
             e.preventDefault();

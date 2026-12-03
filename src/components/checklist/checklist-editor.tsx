@@ -185,6 +185,13 @@ export function ChecklistEditor({ template, rulebooks, demo = false, onDone, onB
     setDeleting(true);
     const res = await call(`/api/checklists/${template.id}`, "DELETE");
     setDeleting(false);
+    // Already deleted elsewhere: the outcome the trader wanted — go back to
+    // the refreshed list rather than offering a retry that can never work.
+    if (!res.ok && res.gone) {
+      setConfirmDelete(false);
+      onDone({ deletedId: template.id });
+      return;
+    }
     if (!res.ok) {
       setConfirmDelete(false);
       setBanner("Couldn't delete your checklist. Check your connection and try again.");

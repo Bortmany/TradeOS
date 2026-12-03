@@ -2,44 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  BookOpen,
-  BarChart3,
-  FlaskConical,
-  ShieldCheck,
-  Wallet,
-  Trophy,
-  FileText,
-  Settings,
-  Upload,
-  Activity,
-  ListChecks,
-  Calculator,
-  Sparkles,
-} from "lucide-react";
+import { Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SIDEBAR_TRADING, SIDEBAR_WORKSPACE } from "./nav-items";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/journal", label: "Trade Journal", icon: BookOpen },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/backtest", label: "Backtesting", icon: FlaskConical },
-  { href: "/rules", label: "Rule Engine", icon: ShieldCheck },
-  { href: "/checklist", label: "Checklist", icon: ListChecks },
-  { href: "/size", label: "Position size", icon: Calculator },
-  { href: "/accounts", label: "Accounts", icon: Wallet },
-  { href: "/prop", label: "Prop Firm", icon: Trophy },
-  { href: "/reports", label: "Reports", icon: FileText },
-  { href: "/coach", label: "Coach", icon: Sparkles },
-] as const;
-
-const SECONDARY = [
-  { href: "/import", label: "Import Trades", icon: Upload },
-  { href: "/settings", label: "Settings", icon: Settings },
-] as const;
-
-export function Sidebar() {
+/** `showUpgrade` is false for paying Pro / Elite accounts — no upsell card. */
+export function Sidebar({ showUpgrade = true }: { showUpgrade?: boolean }) {
   const pathname = usePathname();
 
   const isActive = (href: string) =>
@@ -59,8 +27,8 @@ export function Sidebar() {
           Trading
         </p>
         <ul className="space-y-0.5">
-          {NAV.map((item) => (
-            <NavLink key={item.href} {...item} active={isActive(item.href)} />
+          {SIDEBAR_TRADING.map((item) => (
+            <NavLink key={item.href} href={item.href} label={item.label} icon={item.icon} active={isActive(item.href)} />
           ))}
         </ul>
 
@@ -68,12 +36,13 @@ export function Sidebar() {
           Workspace
         </p>
         <ul className="space-y-0.5">
-          {SECONDARY.map((item) => (
-            <NavLink key={item.href} {...item} active={isActive(item.href)} />
+          {SIDEBAR_WORKSPACE.map((item) => (
+            <NavLink key={item.href} href={item.href} label={item.label} icon={item.icon} active={isActive(item.href)} />
           ))}
         </ul>
       </nav>
 
+      {showUpgrade && (
       <div className="border-t border-border p-3">
         <Link
           href="/settings/billing"
@@ -85,6 +54,7 @@ export function Sidebar() {
           </p>
         </Link>
       </div>
+      )}
     </aside>
   );
 }

@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { resolveDatabaseUrl } from "@/lib/db-url";
 
 // Reuse the client across hot reloads in dev to avoid exhausting connections.
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
@@ -14,9 +15,14 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 //      statements that a transaction pooler can't keep. SQLite (dev) ignores all
 //      of this. Set these on Railway when horizontally scaled — nothing here changes.
 
+// A relative SQLite address (`file:./dev.db`) is pinned to the prisma/ folder,
+// the same file the Prisma tools use (see db-url.ts). Postgres is passed through.
+const datasourceUrl = resolveDatabaseUrl(process.env.DATABASE_URL);
+
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    ...(datasourceUrl ? { datasourceUrl } : {}),
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 

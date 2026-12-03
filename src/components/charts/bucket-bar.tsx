@@ -19,6 +19,21 @@ interface Props {
   layout?: "horizontal" | "vertical";
 }
 
+const SHORT_WEEKDAY: Record<string, string> = {
+  Monday: "Mon",
+  Tuesday: "Tue",
+  Wednesday: "Wed",
+  Thursday: "Thu",
+  Friday: "Fri",
+  Saturday: "Sat",
+  Sunday: "Sun",
+};
+
+/** Axis label: weekday names print short ("Wed") so five fit on a phone; the tooltip keeps the full name. */
+function axisLabel(key: string): string {
+  return SHORT_WEEKDAY[key] ?? key;
+}
+
 /** A P&L-by-bucket bar chart. Bars are colored by profit/loss sign. */
 export function BucketBar({ data, height = 240, layout = "horizontal" }: Props) {
   if (!data.length) {
@@ -52,6 +67,7 @@ export function BucketBar({ data, height = 240, layout = "horizontal" }: Props) 
             tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
             tickLine={false}
             axisLine={false}
+            tickFormatter={axisLabel}
             width={88}
           />
           <Tooltip cursor={{ fill: "hsl(var(--accent))" }} content={<BucketTooltip />} />
@@ -75,6 +91,7 @@ export function BucketBar({ data, height = 240, layout = "horizontal" }: Props) 
           tickLine={false}
           axisLine={false}
           interval={0}
+          tickFormatter={axisLabel}
           angle={data.length > 8 ? -35 : 0}
           textAnchor={data.length > 8 ? "end" : "middle"}
           height={data.length > 8 ? 50 : 24}
