@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { UploadCloud, FileText, CheckCircle2, AlertTriangle, Download } from "lucide-react";
 import { SIDES, EMOTIONS } from "@/lib/types";
 import { accountStatusLabel } from "@/lib/account-display";
-import { cn } from "@/lib/utils";
+import { cn, timeZoneOptionLabel } from "@/lib/utils";
+import { useTimeZone } from "@/components/time-zone-provider";
 import { TRADE_FUTURE_ERROR } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui/select";
 
 const NEW_ACCOUNT = "__new__";
+const WHY_MAX = 2000;
+const NOTES_MAX = 5000;
 
 interface AccountOption {
   id: string;
@@ -562,15 +565,56 @@ function CsvImport({
 // Manual Entry
 // --------------------------------------------------------------------------
 
-/** "2026-11-29T14:05" — this minute in the browser's clock, as a datetime-local value. */
-function localMinuteNow(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/**
+ * "2026-11-29T14:05" — this minute on the trader's own clock (their Settings
+ * zone, the same zone the typed times are read in), as a datetime-local value.
+ */
+function localMinuteNow(timeZone: string): string {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date());
+  } catch {
+    parts = new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date());
+  }
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
 }
+
+/** Form field → its box id, so a server message can focus the right box. */
+const MANUAL_FIELD_IDS: Record<string, string> = {
+  whyEntered: "m-why",
+  symbol: "m-symbol",
+  quantity: "m-qty",
+  entryPrice: "m-entry",
+  exitPrice: "m-exit",
+  entryTime: "m-entrytime",
+  exitTime: "m-exittime",
+  fees: "m-fees",
+  strategyTag: "m-strategy",
+  notes: "m-notes",
+};
 
 function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
   const router = useRouter();
+  // Times typed here are read in the trader's Settings zone — the same zone the
+  // journal prints in — never the browser's own clock (the server converts).
+  const timeZone = useTimeZone();
+  const zoneLabel = timeZoneOptionLabel(timeZone);
   const empty = {
     accountId: accounts[0]?.id ?? "",
     symbol: "",
@@ -589,6 +633,8 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
   const [form, setForm] = React.useState(empty);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The box the server's message is about (e.g. "quantity"), shown beside it.
+  const [errorField, setErrorField] = React.useState<string | null>(null);
   const [done, setDone] = React.useState(false);
   // One idempotency key per "open form" — so a rapid double-submit (or a network
   // retry) of the SAME trade lands as one row, not several. The API dedupes on
@@ -599,22 +645,46 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
   function set<K extends keyof typeof form>(key: K, value: string) {
     setForm((f) => ({ ...f, [key]: value }));
     setDone(false);
+    if (errorField === key) {
+      setError(null);
+      setErrorField(null);
+    }
+  }
+
+  /** Error wiring + red border for the box the last message was about. */
+  function invalid(field: string, className?: string) {
+    const bad = errorField === field;
+    return {
+      "aria-invalid": bad || undefined,
+      "aria-describedby": bad ? `m-${field}-error` : undefined,
+      className: cn(className, bad && "border-loss"),
+    };
+  }
+
+  function fieldMessage(field: string) {
+    if (!error || errorField !== field) return null;
+    return (
+      <p id={`m-${field}-error`} role="alert" className="text-xs text-loss">
+        {error}
+      </p>
+    );
   }
 
   // The latest time the pickers allow: this minute, in the trader's own clock.
   // Set after mount (not during render) so server and browser HTML agree, and
   // refreshed when a picker gets focus so a form left open stays current.
   const [maxTime, setMaxTime] = React.useState<string | undefined>(undefined);
-  const refreshMaxTime = React.useCallback(() => setMaxTime(localMinuteNow()), []);
+  const refreshMaxTime = React.useCallback(() => setMaxTime(localMinuteNow(timeZone)), [timeZone]);
   React.useEffect(refreshMaxTime, [refreshMaxTime]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setDone(false);
     // Refuse a future date here too (the server also refuses it), so the
     // trader sees what to fix before anything is sent.
-    const now = localMinuteNow();
+    const now = localMinuteNow(timeZone);
     if (form.entryTime.slice(0, 16) > now || (form.exitTime && form.exitTime.slice(0, 16) > now)) {
       setError(TRADE_FUTURE_ERROR);
       return;
@@ -644,6 +714,10 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setError(json.error ?? "Could not save trade.");
+        const field = typeof json.field === "string" && json.field in MANUAL_FIELD_IDS ? json.field : null;
+        setErrorField(field);
+        // Take the trader to the box that needs fixing.
+        if (field) document.getElementById(MANUAL_FIELD_IDS[field] ?? "")?.focus();
         return;
       }
       // Saved: start a fresh dedupe key so the next trade is treated as new.
@@ -672,11 +746,11 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
             </p>
             <Textarea
               id="m-why"
+              {...invalid("whyEntered", "min-h-[72px]")}
               value={form.whyEntered}
-              onChange={(e) => set("whyEntered", e.target.value.slice(0, 2000))}
+              onChange={(e) => set("whyEntered", e.target.value.slice(0, WHY_MAX))}
               placeholder="e.g. Broke above the opening range on rising volume. Plan: stop under the range low, target 2R."
-              maxLength={2000}
-              className="min-h-[72px]"
+              maxLength={WHY_MAX}
             />
             <p
               className={cn(
@@ -686,6 +760,7 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
             >
               {form.whyEntered.length.toLocaleString("en-US")} / 2,000
             </p>
+            {fieldMessage("whyEntered")}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -709,11 +784,13 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
               <Label htmlFor="m-symbol">Symbol</Label>
               <Input
                 id="m-symbol"
+                {...invalid("symbol")}
                 value={form.symbol}
                 onChange={(e) => set("symbol", e.target.value)}
                 placeholder="ES"
                 required
               />
+              {fieldMessage("symbol")}
             </div>
 
             <div className="space-y-1.5">
@@ -736,6 +813,7 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
               <Label htmlFor="m-qty">Quantity</Label>
               <Input
                 id="m-qty"
+                {...invalid("quantity")}
                 type="number"
                 inputMode="decimal"
                 value={form.quantity}
@@ -743,12 +821,14 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
                 placeholder="1"
                 required
               />
+              {fieldMessage("quantity")}
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="m-entry">Entry price</Label>
               <Input
                 id="m-entry"
+                {...invalid("entryPrice")}
                 type="number"
                 inputMode="decimal"
                 value={form.entryPrice}
@@ -756,24 +836,28 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
                 placeholder="5000.00"
                 required
               />
+              {fieldMessage("entryPrice")}
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="m-exit">Exit price</Label>
               <Input
                 id="m-exit"
+                {...invalid("exitPrice")}
                 type="number"
                 inputMode="decimal"
                 value={form.exitPrice}
                 onChange={(e) => set("exitPrice", e.target.value)}
                 placeholder="Leave blank if open"
               />
+              {fieldMessage("exitPrice")}
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="m-entrytime">Entry time</Label>
+              <Label htmlFor="m-entrytime">Entry time · {zoneLabel}</Label>
               <Input
                 id="m-entrytime"
+                {...invalid("entryTime")}
                 type="datetime-local"
                 value={form.entryTime}
                 max={maxTime}
@@ -781,40 +865,47 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
                 onChange={(e) => set("entryTime", e.target.value)}
                 required
               />
+              {fieldMessage("entryTime")}
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="m-exittime">Exit time</Label>
+              <Label htmlFor="m-exittime">Exit time · {zoneLabel}</Label>
               <Input
                 id="m-exittime"
+                {...invalid("exitTime")}
                 type="datetime-local"
                 value={form.exitTime}
                 max={maxTime}
                 onFocus={refreshMaxTime}
                 onChange={(e) => set("exitTime", e.target.value)}
               />
+              {fieldMessage("exitTime")}
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="m-fees">Fees</Label>
               <Input
                 id="m-fees"
+                {...invalid("fees")}
                 type="number"
                 inputMode="decimal"
                 value={form.fees}
                 onChange={(e) => set("fees", e.target.value)}
                 placeholder="0"
               />
+              {fieldMessage("fees")}
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="m-strategy">Strategy tag</Label>
               <Input
                 id="m-strategy"
+                {...invalid("strategyTag")}
                 value={form.strategyTag}
                 onChange={(e) => set("strategyTag", e.target.value)}
                 placeholder="vwap_reclaim"
               />
+              {fieldMessage("strategyTag")}
             </div>
 
             <div className="space-y-1.5">
@@ -838,14 +929,25 @@ function ManualEntry({ accounts }: { accounts: AccountOption[] }) {
             <Label htmlFor="m-notes">Notes</Label>
             <Textarea
               id="m-notes"
+              {...invalid("notes")}
               value={form.notes}
-              onChange={(e) => set("notes", e.target.value)}
+              onChange={(e) => set("notes", e.target.value.slice(0, NOTES_MAX))}
               placeholder="What was the setup? How did you manage it?"
+              maxLength={NOTES_MAX}
               rows={3}
             />
+            <p
+              className={cn(
+                "text-end text-2xs tabular",
+                form.notes.length >= 4500 ? "text-warning" : "text-muted-foreground"
+              )}
+            >
+              {form.notes.length.toLocaleString("en-US")} / 5,000
+            </p>
+            {fieldMessage("notes")}
           </div>
 
-          {error && <ErrorPanel message={error} />}
+          {error && !errorField && <ErrorPanel message={error} />}
           {done && <SuccessPanel message="Trade saved. Log another below." />}
 
           <Button type="submit" disabled={busy}>

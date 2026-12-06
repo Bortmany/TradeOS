@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { BarChart3, TrendingDown } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getAccounts, getDashboardData } from "@/lib/data";
+import { drawdownTile } from "@/lib/analytics/drawdown-display";
 import { PageHeader } from "@/components/page-header";
 import { AccountSwitcher } from "@/components/account-switcher";
 import { BucketBar } from "@/components/charts/bucket-bar";
@@ -46,6 +47,8 @@ export default async function AnalyticsPage({
 
   const activeAccount = account ? accounts.find((a) => a.id === account) : null;
   const m = data.metrics;
+  // Same display rule as the Dashboard tile, so the two pages always agree.
+  const ddTile = drawdownTile(m.maxDrawdown, m.maxDrawdownPct, data.drawdownBase);
 
   if (data.tradeCount === 0) {
     return (
@@ -157,11 +160,9 @@ export default async function AnalyticsPage({
           <div className="flex items-center gap-2 text-right">
             <TrendingDown className="h-4 w-4 text-loss" />
             <div>
-              <p className="text-lg font-semibold tabular text-loss">
-                {formatCurrency(-m.maxDrawdown)}
-              </p>
+              <p className="text-lg font-semibold tabular text-loss">{ddTile.value}</p>
               <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-                {drawdownCaption(m.maxDrawdown, m.maxDrawdownPct)}
+                Max · {ddTile.hint}
               </p>
             </div>
           </div>

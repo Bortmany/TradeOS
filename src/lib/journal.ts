@@ -1,10 +1,12 @@
 // TradeOS — Trade Journal data-access. Loads a single trade with its owning
-// account and the rule evaluations produced for it (with rule name via include),
-// scoped to the requesting user so one trader can never read another's journal.
+// account and its rule results, scoped to the requesting user so one trader can
+// never read another's journal. The rule results are graded live through the
+// one shared grader (`gradeInContext` -> `gradeTrades`), so they always match
+// the Dashboard and the Rule Engine page and can never be a stale saved copy.
 
 import "server-only";
 import { prisma } from "@/lib/db";
-import { mapTrade } from "@/lib/data";
+import { mapTrade, gradeInContext, withLiveCompliance } from "@/lib/data";
 import type { TradeRecord, EvalStatus, Severity } from "@/lib/types";
 
 export interface TradeEvaluation {
@@ -13,6 +15,8 @@ export interface TradeEvaluation {
   ruleName: string;
   status: EvalStatus;
   severity: Severity;
+  /** The rule's Weight — what it counts for in this trade's compliance score. */
+  weight: number;
   explanation: string;
 }
 
@@ -37,6 +41,17 @@ export interface TradeDetail {
  * Load a trade the user owns, its account, and its rule evaluations.
  * Returns `null` when the trade does not exist or is not owned by `userId`.
  */
+/** True when this user owns a trade with this id. A cheap check the trade
+ *  page's layout runs before its loading screen streams, so a missing (or
+ *  someone else's) trade answers with a real 404 status instead of a 200. */
+export async function userHasTrade(userId: string, tradeId: string): Promise<boolean> {
+  const row = await prisma.trade.findFirst({
+    where: { id: tradeId, userId },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 export async function getTradeDetail(
   userId: string,
   tradeId: string
@@ -45,10 +60,6 @@ export async function getTradeDetail(
     where: { id: tradeId, userId },
     include: {
       account: true,
-      evaluations: {
-        include: { rule: { select: { name: true } } },
-        orderBy: { createdAt: "asc" },
-      },
       attachments: {
         where: { kind: "screenshot" },
         select: { id: true },
@@ -58,12 +69,16 @@ export async function getTradeDetail(
   });
   if (!row) return null;
 
-  const evaluations: TradeEvaluation[] = row.evaluations.map((e) => ({
-    id: e.id,
+  const base = mapTrade(row);
+  const grades = await gradeInContext(userId, [base]);
+  const [trade] = withLiveCompliance([base], grades);
+  const evaluations: TradeEvaluation[] = (grades.evaluations[row.id] ?? []).map((e) => ({
+    id: `${row.id}:${e.ruleId}`,
     ruleId: e.ruleId,
-    ruleName: e.rule?.name ?? "Rule",
+    ruleName: e.ruleName,
     status: e.status as EvalStatus,
     severity: e.severity as Severity,
+    weight: grades.weights[e.ruleId] ?? 1,
     explanation: e.explanation,
   }));
 
@@ -79,7 +94,7 @@ export async function getTradeDetail(
     : null;
 
   return {
-    trade: mapTrade(row),
+    trade,
     account,
     evaluations,
     whyEntered: row.whyEntered ?? null,

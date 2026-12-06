@@ -69,6 +69,7 @@ export function ThemeToggle() {
                 ref={buttonRef}
                 variant="ghost"
                 size="icon"
+                className="h-11 w-11 sm:h-9 sm:w-9"
                 aria-label="Change theme"
               >
                 <Icon className="h-4 w-4" />

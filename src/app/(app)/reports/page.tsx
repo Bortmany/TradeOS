@@ -53,6 +53,7 @@ import {
   pnlColor,
   resolveTimeZone,
 } from "@/lib/utils";
+import { ADHERENCE_HOW } from "@/lib/rules/explain";
 
 export const dynamic = "force-dynamic";
 
@@ -259,13 +260,14 @@ function ReportBody({
             <div>
               <div className="flex items-baseline justify-between">
                 <span className="text-2xs uppercase tracking-wide text-muted-foreground">
-                  Adherence
+                  Rule adherence
                 </span>
                 <span className="text-2xl font-semibold tabular">
                   {report.compliance.adherencePct.toFixed(0)}%
                 </span>
               </div>
               <Progress value={report.compliance.adherencePct} className="mt-2" />
+              <p className="mt-1.5 text-2xs text-muted-foreground">{ADHERENCE_HOW}</p>
             </div>
             {report.compliance.topViolations.length > 0 && (
               <div className="space-y-1.5">

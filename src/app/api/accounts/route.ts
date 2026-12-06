@@ -3,11 +3,12 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
-import { BROKERS, ACCOUNT_KINDS, type Plan } from "@/lib/types";
+import { BROKERS, ACCOUNT_KINDS } from "@/lib/types";
 import { withinLimit } from "@/lib/billing/plans";
 import { apiErrorResponse } from "@/lib/api-error";
 import { purgeStoredFiles } from "@/lib/attachments";
 import { refuseDemo } from "@/lib/demo-guard";
+import { recomputeCompliance } from "@/lib/rules/recompute-compliance";
 
 const createSchema = z.object({
   name: z.string().min(1).max(80),
@@ -32,6 +33,17 @@ const patchSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+// Plain-English field names so a failed check says which box and why
+// ("Starting balance can't be negative.").
+const ACCOUNT_FIELD_LABELS: Record<string, string> = {
+  name: "Account name",
+  broker: "Broker",
+  kind: "Kind",
+  startingBalance: "Starting balance",
+  color: "Color",
+  isActive: "Active",
+};
+
 const deleteSchema = z.object({ id: z.string().min(1) });
 
 async function auth() {
@@ -55,7 +67,7 @@ export async function POST(req: Request) {
     const d = createSchema.parse(await req.json());
 
     const currentCount = await prisma.tradingAccount.count({ where: { userId: user.id } });
-    if (!withinLimit(user.plan as Plan, user.billingStatus, "maxAccounts", currentCount)) {
+    if (!withinLimit(user, "maxAccounts", currentCount)) {
       return NextResponse.json(
         {
           ok: false,
@@ -78,7 +90,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, id: account.id });
   } catch (err) {
-    return apiErrorResponse(err, { validationMessage: "Please check the account fields." });
+    return apiErrorResponse(err, { validationMessage: "Please check the account fields.",
+      fieldLabels: ACCOUNT_FIELD_LABELS,
+    });
   }
 }
 
@@ -121,6 +135,9 @@ export async function DELETE(req: Request) {
 
     await purgeStoredFiles({ trade: { accountId: id } });
     await prisma.tradingAccount.delete({ where: { id } });
+    // The account's trades went with it: refresh the saved grades, discipline
+    // snapshots and alerts so nothing still counts them.
+    await recomputeCompliance(user.id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return apiErrorResponse(err, { validationMessage: "Invalid request." });

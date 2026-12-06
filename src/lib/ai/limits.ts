@@ -1,7 +1,7 @@
 // TradeOS — AI coaching limits and fixed labels. Server-side maps only: the model
 // is only ever sent these fixed labels, never anything a user typed.
 
-import { effectivePlan } from "@/lib/billing/plans";
+import { effectivePlan, type BillingSubject } from "@/lib/billing/plans";
 import type { Plan } from "@/lib/types";
 import { FOCUS_AREAS, TONES, type CoachingTone, type FocusArea } from "./types";
 
@@ -20,12 +20,13 @@ const PLAN_DEFAULTS: Record<Plan, { env: string; fallback: number }> = {
 };
 
 /**
- * Notes a day for a user. Plan used = effectivePlan (a trial gets Pro's cap, a
+ * Notes a day for a user. Plan used = effectivePlan (an unexpired trial gets Pro's cap, an
+ * ended trial or a
  * canceled / past_due account the free cap). AI_DAILY_CAP_PER_USER, when SET, is
  * a hard ceiling for every plan. 0 means "this plan gets no coaching".
  */
-export function coachingDailyCapFor(plan: Plan, billingStatus: string): number {
-  const def = PLAN_DEFAULTS[effectivePlan(plan, billingStatus)];
+export function coachingDailyCapFor(subject: BillingSubject, now: Date = new Date()): number {
+  const def = PLAN_DEFAULTS[effectivePlan(subject, now)];
   const planCap = envInt(def.env, def.fallback);
   const ceiling = Number.parseInt(process.env.AI_DAILY_CAP_PER_USER ?? "", 10);
   return Number.isFinite(ceiling) && ceiling >= 0 ? Math.min(planCap, ceiling) : planCap;

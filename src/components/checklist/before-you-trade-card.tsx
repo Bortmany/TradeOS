@@ -5,6 +5,7 @@
 // stays the anchor. A checklist only reminds; it never blocks a trade.
 
 import Link from "next/link";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,7 +27,10 @@ export function BeforeYouTradeCard({
   loadFailed: boolean;
 }) {
   const router = useRouter();
-  const shown = templates.length === 0 && demo ? [DEMO_STARTER_TEMPLATE] : templates;
+  // The starter list just made here, shown at once while the page refreshes.
+  const [added, setAdded] = useState<ChecklistTemplateDTO | null>(null);
+  const shown =
+    templates.length > 0 ? templates : demo ? [DEMO_STARTER_TEMPLATE] : added ? [added] : templates;
 
   return (
     <Card className="print:hidden">
@@ -54,7 +58,7 @@ export function BeforeYouTradeCard({
           <div className="space-y-3">
             <p className="text-sm">No checklist yet. Even pilots use one.</p>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <StarterChecklistButton />
+              <StarterChecklistButton onCreated={setAdded} />
               <Button asChild variant="ghost" size="lg" className="w-full sm:w-auto">
                 <Link href="/checklist?tab=lists">Write my own</Link>
               </Button>

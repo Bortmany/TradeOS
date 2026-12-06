@@ -306,7 +306,7 @@ function ConnectionRow({
         return;
       }
       setSyncResult(
-        `+${json.imported} trades imported` +
+        `+${json.imported} ${json.imported === 1 ? "trade" : "trades"} imported` +
           (Array.isArray(json.notes) && json.notes.length > 0 ? `. ${json.notes.join(" ")}` : "")
       );
       await onChanged();

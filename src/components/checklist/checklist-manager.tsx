@@ -85,6 +85,11 @@ export function ChecklistManager({
     }
     const res = await call(`/api/checklists/${t.id}`, "PATCH", body);
     if (!res.ok) {
+      if (res.gone) {
+        setError("That checklist was already deleted, maybe in another tab. The list has been updated.");
+        router.refresh();
+        return;
+      }
       setError("Couldn't change your checklist. Check your connection and try again.");
       return;
     }
@@ -100,6 +105,11 @@ export function ChecklistManager({
     const res = await call(`/api/checklists/${t.id}`, "DELETE");
     setConfirmDelete(null);
     if (!res.ok) {
+      if (res.gone) {
+        setError("That checklist was already deleted, maybe in another tab. The list has been updated.");
+        router.refresh();
+        return;
+      }
       setError("Couldn't delete your checklist. Check your connection and try again.");
       return;
     }
@@ -164,7 +174,13 @@ export function ChecklistManager({
           ]}
           action={
             <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-start">
-              <StarterChecklistButton />
+              <StarterChecklistButton
+                onCreated={(t) => {
+                  // Show the new list at once; the refresh that follows only confirms it.
+                  setTemplates([t]);
+                  setTab("run");
+                }}
+              />
               <Button type="button" variant="secondary" size="lg" onClick={() => setEditing({ kind: "new" })}>
                 Write my own
               </Button>

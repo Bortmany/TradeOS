@@ -22,6 +22,10 @@ export function formatCurrency(
     maximumFractionDigits: compact ? 1 : 2,
     minimumFractionDigits: compact ? 0 : 2,
   });
+  // Anything that rounds to zero at the shown precision (including -0 and
+  // -0.004) prints as "$0.00", never "-$0.00".
+  const shownDigits = compact ? 1 : 2;
+  if (Number.isFinite(value) && Math.abs(value) < 0.5 / 10 ** shownDigits) value = 0;
   const formatted = formatter.format(value);
   if (sign && value > 0) return `+${formatted}`;
   return formatted;
@@ -231,6 +235,72 @@ export function timeZoneLabel(zone: string, at: Date): string {
   }
 }
 
+/** A wall-clock reading with no zone: "2026-11-19T10:00" (seconds optional). */
+const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/;
+
+/**
+ * Turn a wall-clock reading in `zone` ("2026-11-19T10:00" in New York) into the
+ * real instant. Works the same on every machine — the computer's own zone is
+ * never consulted — and follows daylight saving: a time that doesn't exist on
+ * the clock (the spring-forward hour) moves forward by the gap, and a time that
+ * happens twice (the fall-back hour) takes the first one. Returns null for a
+ * malformed or impossible reading ("2026-02-30T10:00", "25:00").
+ */
+export function zonedWallTimeToUtc(wall: string, zone: string): Date | null {
+  const r = resolveWallTime(wall, zone);
+  return r ? r.instant : null;
+}
+
+/**
+ * True when a wall-clock reading never shows on the clock in `zone` that day —
+ * the hour skipped when the clocks go forward ("2026-03-08T02:30" in New
+ * York). Manual trade entry refuses such a time with its own message instead
+ * of quietly moving it. False for a normal, doubled or malformed reading.
+ */
+export function isSkippedWallTime(wall: string, zone: string): boolean {
+  return resolveWallTime(wall, zone)?.skipped ?? false;
+}
+
+function resolveWallTime(wall: string, zone: string): { instant: Date; skipped: boolean } | null {
+  const m = WALL_CLOCK.exec(wall);
+  if (!m) return null;
+  const [y, mo, d, h, mi, se] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? "0"].map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) return null;
+  const naive = Date.UTC(y, mo - 1, d, h, mi, se);
+  const check = new Date(naive);
+  if (check.getUTCDate() !== d || check.getUTCMonth() !== mo - 1) return null;
+  const tz = resolveTimeZone(zone);
+  // The offsets in force a day either side cover any daylight-saving change
+  // near this reading. Keep the candidates that read back as the typed time.
+  const DAY = 86_400_000;
+  const before = zoneOffsetMinutes(new Date(naive - DAY), tz);
+  const after = zoneOffsetMinutes(new Date(naive + DAY), tz);
+  const valid = [naive - before * 60000, naive - after * 60000].filter(
+    (c) => c + zoneOffsetMinutes(new Date(c), tz) * 60000 === naive
+  );
+  // Fall-back overlap: two real readings — take the first time the clock showed
+  // it. Spring-forward gap: none — use the pre-change offset, which lands the
+  // same distance past the gap ("2:30" becomes "3:30").
+  return {
+    instant: new Date(valid.length > 0 ? Math.min(...valid) : naive - before * 60000),
+    skipped: valid.length === 0,
+  };
+}
+
+/**
+ * A trade time typed into a form. A reading with no zone ("2026-11-19T10:00",
+ * what a datetime-local box sends) is read in the trader's zone from Settings;
+ * a full timestamp that carries its own zone ("…Z", "…+04:00") is kept as that
+ * exact instant. Null when the text isn't a usable time.
+ */
+export function parseTradeTimeInput(value: string, zone: string): Date | null {
+  const v = value.trim();
+  if (WALL_CLOCK.test(v)) return zonedWallTimeToUtc(v, zone);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i.test(v)) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /** A "YYYY-MM-DD" day key (optionally with the old "T12:00:00" noon suffix). */
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})(?:T12:00:00)?$/;
 
@@ -304,16 +374,6 @@ export function formatDate(d: Date | string, timeZone: string, style: DateStyle 
 export function formatDateRange(from: Date, to: Date, timeZone: string): string {
   const tz = resolveTimeZone(timeZone);
   return `${formatDate(from, tz, "short")} – ${formatDate(to, tz, "short")}${NBSP}${timeZoneLabel(tz, to)}`;
-}
-
-export function startOfDay(d: Date): Date {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-}
-
-export function dayKey(d: Date): string {
-  return startOfDay(d).toISOString().slice(0, 10);
 }
 
 // Split a comma-separated tag string into an array of clean tokens.

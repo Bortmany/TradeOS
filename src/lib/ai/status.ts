@@ -5,7 +5,6 @@ import { prisma } from "@/lib/db";
 import { isDemoDesk } from "@/lib/demo-desk";
 import { isPushConfigured } from "@/lib/push/config";
 import { isEmailEnabled } from "@/lib/email";
-import type { Plan } from "@/lib/types";
 import { isCoachingEnabled } from "./index";
 import { aiCacheHours, coachingDailyCapFor } from "./limits";
 import { demoFocus, demoNotes } from "./demo";
@@ -63,9 +62,10 @@ export async function getCoachingStatus(user: {
   email: string;
   plan: string;
   billingStatus: string;
+  trialEndsAt: Date | null;
 }): Promise<CoachingStatus> {
   const demo = isDemoDesk(user.email);
-  const limit = coachingDailyCapFor(user.plan as Plan, user.billingStatus);
+  const limit = coachingDailyCapFor(user);
   const base = {
     switchedOn: isCoachingEnabled(),
     demo,

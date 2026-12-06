@@ -35,6 +35,7 @@ import { resetRateLimit } from "@/lib/rate-limit";
 import { DEMO_EMAIL } from "@/lib/demo-desk";
 
 const stamp = Date.now();
+const RECENT_ENTRY = stamp - 3 * 86_400_000;
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const req = (method: string, body?: unknown, url = "http://localhost/api/coaching") =>
   new Request(url, {
@@ -55,7 +56,9 @@ async function makeUser(label: string): Promise<U> {
   const t = await prisma.trade.create({
     data: {
       userId: u.id, accountId: acct.id, symbol: "MES", side: "long", entryPrice: 1, exitPrice: 2, quantity: 1,
-      entryTime: new Date("2026-10-07T14:00:00Z"), exitTime: new Date("2026-10-07T15:00:00Z"), pnl: 1, isWin: true,
+      // Dated relative to now (3 days ago) so the trade always sits inside the
+      // coach's 30-day window; a fixed calendar date expired once already.
+      entryTime: new Date(RECENT_ENTRY), exitTime: new Date(RECENT_ENTRY + 3600_000), pnl: 1, isWin: true,
     },
   });
   return { id: u.id, email, tradeId: t.id };
@@ -148,10 +151,9 @@ describe("generate", () => {
     try {
       await prisma.aiUsage.create({ data: { userId: alice.id, kind: "day" } });
       as(alice);
-      // Ask about the fixture trade's own (fixed, past) day so the request always
-      // has trades to coach on and reaches the cap. A "last 30 days" request
-      // stopped working once 7 Oct 2026 fell out of the window (422 no_data).
-      const r = await makeNote(req("POST", { kind: "day", date: "2026-10-07" }));
+      // The fixture trade is dated 3 days ago, so a "last 30 days" request
+      // always has trades to coach on and reaches the cap.
+      const r = await makeNote(req("POST", { kind: "suggestions" }));
       expect(r.status).toBe(429);
       expect(r.headers.get("Retry-After")).toBe("3600");
       expect((await r.json()).code).toBe("limit");

@@ -39,7 +39,7 @@ const ZERO_METRICS: PerformanceMetrics = {
  *  - profitFactor = grossProfit / grossLoss, → Infinity when there are wins but
  *    no losses, → 0 when there are no wins.
  */
-export function computeMetrics(trades: TradeRecord[]): PerformanceMetrics {
+export function computeMetrics(trades: TradeRecord[], startingBalance = 0): PerformanceMetrics {
   const closed = trades.filter((t) => t.exitTime !== null);
   if (closed.length === 0) return { ...ZERO_METRICS };
 
@@ -97,7 +97,7 @@ export function computeMetrics(trades: TradeRecord[]): PerformanceMetrics {
   const payoffRatio = avgLoss !== 0 ? avgWin / Math.abs(avgLoss) : 0;
   const avgTradePnl = netPnl / tradeCount;
 
-  const { maxDrawdown, maxDrawdownPct } = computeMaxDrawdown(trades);
+  const { maxDrawdown, maxDrawdownPct } = computeMaxDrawdown(trades, startingBalance);
 
   return {
     netPnl,
@@ -125,16 +125,26 @@ export function computeMetrics(trades: TradeRecord[]): PerformanceMetrics {
 }
 
 /**
- * Max peak-to-trough drawdown of the realized equity curve (starting at 0).
- * `maxDrawdown` is a positive currency amount; `maxDrawdownPct` is the largest
- * drawdown relative to its running peak (0 when the peak is non-positive).
+ * Max peak-to-trough drawdown of the realized equity curve.
+ * `maxDrawdown` is a positive currency amount (the same whatever the start;
+ * a loss on the very first trade counts as a fall from where the account began).
+ * `maxDrawdownPct` is the largest fall as a share of the running peak BALANCE:
+ * the curve starts at `startingBalance`, so an $869 fall on a $50,000 account
+ * that had reached $50,900 reads 1.7%, not "568% of the $153 profit". With no
+ * starting balance (0) the peak is the best profit so far, and the share is 0
+ * while that peak is not positive.
  */
-function computeMaxDrawdown(trades: TradeRecord[]): {
+function computeMaxDrawdown(
+  trades: TradeRecord[],
+  startingBalance: number
+): {
   maxDrawdown: number;
   maxDrawdownPct: number;
 } {
-  const curve = buildEquityCurve(trades, 0);
-  let peak = -Infinity;
+  const start = Number.isFinite(startingBalance) && startingBalance > 0 ? startingBalance : 0;
+  const curve = buildEquityCurve(trades, start);
+  // Where the account began is the first peak: a first-trade loss is a fall.
+  let peak = start;
   let maxDrawdown = 0;
   let maxDrawdownPct = 0;
   for (const p of curve) {

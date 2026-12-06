@@ -170,7 +170,7 @@ export function ReportNavigator({
               aria-label="Previous period"
               disabled={pending}
               onClick={() => go(prevHref)}
-              className="h-10 w-10 shrink-0"
+              className="h-11 w-11 shrink-0 sm:h-10 sm:w-10"
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -198,7 +198,7 @@ export function ReportNavigator({
                 aria-disabled={nextDisabled}
                 disabled={nextDisabled}
                 onClick={() => nextHref && go(nextHref)}
-                className="h-10 w-10 shrink-0 disabled:opacity-50"
+                className="h-11 w-11 shrink-0 sm:h-10 sm:w-10 disabled:opacity-50"
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
@@ -216,7 +216,7 @@ export function ReportNavigator({
                   variant="secondary"
                   aria-label="Pick a date (New York day)"
                   disabled={pending}
-                  className={cn("h-10 w-10 shrink-0 gap-1.5 px-0 sm:w-auto sm:px-3")}
+                  className={cn("h-11 w-11 shrink-0 gap-1.5 px-0 sm:h-10 sm:w-auto sm:px-3")}
                 >
                   <CalendarDays className="h-4 w-4" />
                   <span className="hidden sm:inline">Pick date</span>

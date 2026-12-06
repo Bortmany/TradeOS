@@ -9,7 +9,6 @@ import { prisma } from "@/lib/db";
 import { mapTrade } from "@/lib/data";
 import { etDayKey, etDateStartUtc, etDateEndUtc } from "@/lib/backtest/time";
 import { isRealDateKey, normalizeWeekKey, shiftWeekKey, weekEndKey, weekKeyOf } from "@/lib/reviews";
-import type { Plan } from "@/lib/types";
 import { getCoachingProvider, isCoachingEnabled } from "./index";
 import { buildPayload, taskExtras, DEFAULT_MODEL, FALLBACK_MESSAGE, LIMIT_MESSAGE, GLOBAL_LIMIT_MESSAGE } from "./anthropic";
 import { buildCoachingContext } from "./context";
@@ -22,6 +21,8 @@ export interface CoachingUser {
   email: string;
   plan: string;
   billingStatus: string;
+  /** Needed so an ended free trial gets the Starter cap, not Pro's. */
+  trialEndsAt: Date | null;
 }
 
 export interface CoachingRequest {
@@ -130,7 +131,7 @@ export async function generateCoachingNote(
   if (!prefs.coachingEnabled) return fail("user_off");
 
   // Plan cap. 0 = this plan gets no coaching. The weekly job is not charged.
-  const planCap = coachingDailyCapFor(user.plan as Plan, user.billingStatus);
+  const planCap = coachingDailyCapFor(user);
   if (!scheduled && planCap === 0) return fail("plan");
 
   // 4. Window and subject.

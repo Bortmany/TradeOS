@@ -78,6 +78,24 @@ export interface BacktestRunDetail {
   results: (Partial<BacktestResults> & { error?: string }) | null;
 }
 
+/** True when this user owns a backtest run with this id — see
+ *  `userHasTrade` in lib/journal.ts for why the detail page checks first. */
+export async function userHasBacktestRun(userId: string, id: string): Promise<boolean> {
+  const row = await prisma.backtestRun.findFirst({
+    where: { id, userId },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/**
+ * How many tests this user has saved. Used on the Starter upgrade screen to say
+ * that tests made on Pro (or during the trial) are kept, not deleted.
+ */
+export async function countBacktestRuns(userId: string): Promise<number> {
+  return prisma.backtestRun.count({ where: { userId } });
+}
+
 export async function getBacktestRun(
   userId: string,
   id: string

@@ -1,9 +1,9 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Activity, Layers, TrendingUp, Wallet } from "lucide-react";
+import { Activity, AlertTriangle, Layers, TrendingUp, Wallet } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { getAccountsWithStats } from "@/lib/accounts-data";
-import { withinLimit, getFeatures, effectivePlan } from "@/lib/billing/plans";
-import type { Plan } from "@/lib/types";
+import { PLAN_DEFINITIONS, withinLimit, getFeatures, effectivePlan } from "@/lib/billing/plans";
 import { PageHeader } from "@/components/page-header";
 import { AccountDialog } from "@/components/accounts/account-dialog";
 import { Card, CardContent } from "@/components/ui/card";
@@ -34,8 +34,13 @@ export default async function AccountsPage() {
   const totalPnl = accounts.reduce((sum, a) => sum + a.stats.netPnl, 0);
   const totalTrades = accounts.reduce((sum, a) => sum + a.stats.tradeCount, 0);
 
-  const limit = getFeatures(effectivePlan(user.plan as Plan, user.billingStatus)).maxAccounts;
-  const atLimit = !withinLimit(user.plan as Plan, user.billingStatus, "maxAccounts", accounts.length);
+  const plan = effectivePlan(user);
+  const planName = PLAN_DEFINITIONS[plan].name;
+  const limit = getFeatures(plan).maxAccounts;
+  const atLimit = !withinLimit(user, "maxAccounts", accounts.length);
+  // After a trial or a lapsed subscription a trader can own MORE accounts than
+  // the plan includes. They all keep working; only adding more is refused.
+  const overLimit = isFinite(limit) && accounts.length > limit;
   const limitText = isFinite(limit)
     ? `${accounts.length} of ${limit} account${limit === 1 ? "" : "s"} used on your plan.`
     : "Unlimited accounts on your plan.";
@@ -51,6 +56,23 @@ export default async function AccountsPage() {
       >
         <AccountDialog disabled={atLimit} limitLabel={limitLabel} />
       </PageHeader>
+
+      {/* "Add account" is greyed out at the cap: say why, next to the way out
+          (worded like the Rules page). */}
+      {atLimit && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-muted px-4 py-2.5 text-sm text-warning">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            {overLimit
+              ? `Your ${planName} plan includes ${limit} account${limit === 1 ? "" : "s"} — you have ${accounts.length}. They all keep working; `
+              : `Your ${planName} plan includes ${limit} account${limit === 1 ? "" : "s"}, so Add account is off. `}
+            <Link href="/settings/billing" className="font-medium underline underline-offset-2">
+              Upgrade to Pro
+            </Link>{" "}
+            {overLimit ? "to add more." : "for unlimited accounts."}
+          </span>
+        </div>
+      )}
 
       {accounts.length === 0 ? (
         <EmptyState
@@ -129,7 +151,9 @@ export default async function AccountsPage() {
             })}
           </div>
 
-          <Card>
+          {/* The comparison table repeats the cards above, so on a phone (where
+              it would need sideways scrolling) the cards alone carry it. */}
+          <Card className="hidden sm:block">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <Table>
@@ -190,14 +214,16 @@ function SummaryStat({
   value,
   valueClass,
   icon: Icon,
+  className,
 }: {
+  className?: string;
   label: string;
   value: string;
   valueClass?: string;
   icon: React.ComponentType<{ className?: string }>;
 }) {
   return (
-    <Card>
+    <Card className={cn("min-w-0", className)}>
       <CardContent className="p-4">
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -205,7 +231,9 @@ function SummaryStat({
           </p>
           <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
-        <p className={cn("mt-2 break-words text-2xl font-semibold tabular", valueClass)}>{value}</p>
+        <p className={cn("mt-2 break-words text-xl font-semibold tabular sm:text-2xl", valueClass)}>
+          {value}
+        </p>
       </CardContent>
     </Card>
   );

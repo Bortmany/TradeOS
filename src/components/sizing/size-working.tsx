@@ -4,7 +4,7 @@
 // Used by the /size page and by the size check inside a trade, so the two show
 // the same lines from the same maths. Arithmetic only: nothing is sent anywhere.
 
-import { Badge } from "@/components/ui/badge";
+import { badgeVariants } from "@/components/ui/badge";
 import { Hint } from "@/components/hint";
 import { cn } from "@/lib/utils";
 import { sizeWorking, type SizeOk } from "@/lib/sizing";
@@ -65,9 +65,14 @@ export function SizeWorking({
                 <>
                   {s.sum.slice(0, at)},{" "}
                   <Hint label="We always round down, so you never risk more than your limit.">
-                    <Badge variant="secondary" tabIndex={0} className="cursor-help align-middle normal-case">
+                    {/* A <span>, not <Badge> (a <div>): this sits inside a <p>, and a
+                        block inside a paragraph breaks hydration. Same look. */}
+                    <span
+                      tabIndex={0}
+                      className={cn(badgeVariants({ variant: "secondary" }), "cursor-help align-middle normal-case")}
+                    >
                       rounded down
-                    </Badge>
+                    </span>
                   </Hint>
                   {s.sum.slice(at + marker!.length)}
                 </>

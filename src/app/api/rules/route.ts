@@ -3,10 +3,11 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { enforceUserRateLimit } from "@/lib/rate-limit";
-import { RULE_TYPES, SEVERITIES, RULE_CONFIG_SCHEMAS, type RuleType, type Plan } from "@/lib/types";
+import { RULE_TYPES, SEVERITIES, RULE_CONFIG_SCHEMAS, type RuleType } from "@/lib/types";
 import { effectivePlan, getFeatures, withinLimit } from "@/lib/billing/plans";
 import { apiErrorResponse } from "@/lib/api-error";
 import { refuseDemo } from "@/lib/demo-guard";
+import { recomputeCompliance } from "@/lib/rules/recompute-compliance";
 
 const createSchema = z.object({
   ruleBookId: z.string().min(1),
@@ -37,14 +38,8 @@ async function auth() {
   }
 }
 
-async function recompute(userId: string) {
-  try {
-    const { recomputeUserCompliance } = await import("@/lib/rules/recompute");
-    await recomputeUserCompliance(userId);
-  } catch {
-    /* best-effort */
-  }
-}
+// Shared best-effort refresh of the saved grades (logs a failure).
+const recompute = recomputeCompliance;
 
 // Validate + serialize config against the schema for `type`. Throws on mismatch.
 function serializeConfig(type: RuleType, raw: unknown): string {
@@ -72,8 +67,8 @@ export async function POST(req: Request) {
     // never be able to spend, or be spent by, this person's allowance).
     // Same accepted race as the account limit: worst case one extra row.
     const ownedRules = await prisma.rule.count({ where: { ruleBook: { userId: user.id } } });
-    if (!withinLimit(user.plan as Plan, user.billingStatus, "maxRules", ownedRules)) {
-      const limit = getFeatures(effectivePlan(user.plan as Plan, user.billingStatus)).maxRules;
+    if (!withinLimit(user, "maxRules", ownedRules)) {
+      const limit = getFeatures(effectivePlan(user)).maxRules;
       return NextResponse.json(
         {
           ok: false,

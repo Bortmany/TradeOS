@@ -46,17 +46,24 @@ type Trader = { id: string; email: string };
 async function makeTrader(
   label: string,
   plan: string,
-  billingStatus: string
-): Promise<Trader & { plan: string; billingStatus: string }> {
+  billingStatus: string,
+  trialEndsAt: Date | null = null
+): Promise<Trader & { plan: string; billingStatus: string; trialEndsAt: Date | null }> {
   const email = `quota-${label}-${stamp}@example.com`;
   const user = await prisma.user.create({
-    data: { email, passwordHash: "x", displayName: label, plan, billingStatus },
+    data: { email, passwordHash: "x", displayName: label, plan, billingStatus, trialEndsAt },
   });
-  return { id: user.id, email, plan, billingStatus };
+  return { id: user.id, email, plan, billingStatus, trialEndsAt };
 }
 
 /** Sign in as this trader for every following request. */
-function signIn(trader: { id: string; email: string; plan: string; billingStatus: string }) {
+function signIn(trader: {
+  id: string;
+  email: string;
+  plan: string;
+  billingStatus: string;
+  trialEndsAt?: Date | null;
+}) {
   session.current = {
     id: trader.id,
     email: trader.email,
@@ -64,7 +71,7 @@ function signIn(trader: { id: string; email: string; plan: string; billingStatus
     plan: trader.plan,
     billingStatus: trader.billingStatus,
     timezone: "UTC",
-    trialEndsAt: null,
+    trialEndsAt: trader.trialEndsAt ?? null,
   };
 }
 
@@ -98,12 +105,14 @@ let freeA: Awaited<ReturnType<typeof makeTrader>>;
 let freeB: Awaited<ReturnType<typeof makeTrader>>;
 let paid: Awaited<ReturnType<typeof makeTrader>>;
 let trialing: Awaited<ReturnType<typeof makeTrader>>;
+let trialEnded: Awaited<ReturnType<typeof makeTrader>>;
 
 beforeAll(async () => {
   freeA = await makeTrader("free-a", "free", "active");
   freeB = await makeTrader("free-b", "free", "active");
   paid = await makeTrader("pro", "pro", "active");
-  trialing = await makeTrader("trial", "free", "trialing");
+  trialing = await makeTrader("trial", "free", "trialing", new Date(Date.now() + 7 * 86_400_000));
+  trialEnded = await makeTrader("trial-ended", "free", "trialing", new Date(Date.now() - 2 * 86_400_000));
 });
 
 afterAll(async () => {
@@ -199,5 +208,21 @@ describe("paid and trialing traders are uncapped", () => {
     const fourth = await addRule(book.body.id!, "Trial rule 4");
     expect(fourth.status).toBe(200);
     expect(fourth.body.ok).toBe(true);
+  });
+
+  it("once the trial has ended: rules made during it stay, but a new one past Starter's cap is refused", async () => {
+    // Built during the trial (written straight to the database, as the trial would have).
+    const book = await prisma.ruleBook.create({ data: { userId: trialEnded.id, name: "Made in trial" } });
+    for (const n of [1, 2, 3, 4]) {
+      await prisma.rule.create({
+        data: { ruleBookId: book.id, name: `Trial rule ${n}`, type: "max_trades", config: JSON.stringify({ maxPerDay: 3 }) },
+      });
+    }
+    signIn(trialEnded);
+    const fifth = await addRule(book.id, "After the trial");
+    expect(fifth.status).toBe(403);
+    expect((await addRuleBook("Second book after the trial")).status).toBe(403);
+    // Nothing made during the trial was removed.
+    expect(await prisma.rule.count({ where: { ruleBook: { userId: trialEnded.id } } })).toBe(4);
   });
 });

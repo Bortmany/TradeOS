@@ -8,7 +8,7 @@ import { getFeatures, effectivePlan, withinLimit } from "@/lib/billing/plans";
 import { rateLimit, enforceUserRateLimit } from "@/lib/rate-limit";
 import { recomputeCompliance } from "@/lib/rules/recompute-compliance";
 import { apiErrorResponse } from "@/lib/api-error";
-import type { Broker, Plan } from "@/lib/types";
+import type { Broker } from "@/lib/types";
 import { NOT_A_CSV_ERROR } from "@/lib/validation";
 import { ACCOUNT_KINDS, BROKERS, ServerTimeSchema } from "@/lib/types";
 import { mt5AccountCurrencyProblem } from "@/lib/ingestion/adapters/mt5";
@@ -80,7 +80,7 @@ export const POST = withUser(async (user, req: Request) => {
 
     // Feature gate: cap the number of parsed rows BEFORE any insert. The plan's
     // own limit applies when it has one; otherwise a fixed ceiling.
-    const planLimit = getFeatures(effectivePlan(user.plan as never, user.billingStatus)).maxTradesPerImport;
+    const planLimit = getFeatures(effectivePlan(user)).maxTradesPerImport;
     const limit = importRowLimit(planLimit);
     if (result.trades.length > limit) {
       return NextResponse.json(
@@ -97,7 +97,7 @@ export const POST = withUser(async (user, req: Request) => {
       const writeLimited = enforceUserRateLimit("accounts:write", user.id);
       if (writeLimited) return writeLimited;
       const currentCount = await prisma.tradingAccount.count({ where: { userId: user.id } });
-      if (!withinLimit(user.plan as Plan, user.billingStatus, "maxAccounts", currentCount)) {
+      if (!withinLimit(user, "maxAccounts", currentCount)) {
         return NextResponse.json(
           { ok: false, error: "You've reached your plan's account limit. Upgrade to add more accounts." },
           { status: 403 }

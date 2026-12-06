@@ -5,6 +5,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { pointMultiplier } from "@/lib/ingestion/symbols";
+import { etDayKey, etWallToUtc } from "@/lib/backtest/time";
+import { shiftDayKey } from "@/lib/et-days";
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -84,11 +86,16 @@ export async function loadSampleData(
 
   const target = 45;
   let day = 0;
+  // Days and times are New York market days and times, worked out from the
+  // calendar — never the server's own clock (Railway runs on UTC, a dev Mac on
+  // its owner's zone), so the sample trades sit in the morning session for
+  // every user and pass the starter "Trade the open" rule.
+  const todayEt = etDayKey(now);
   while (rows.length < target && day < 42) {
     day++;
-    const d = new Date(now);
-    d.setDate(now.getDate() - day);
-    const dow = d.getDay();
+    const key = shiftDayKey(todayEt, -day);
+    const [y, mo, dd] = key.split("-").map(Number);
+    const dow = new Date(Date.UTC(y, mo - 1, dd, 12)).getUTCDay();
     if (dow === 0 || dow === 6) continue; // weekdays only
     const tradesToday = 1 + Math.floor(rand() * 3);
 
@@ -99,11 +106,10 @@ export async function loadSampleData(
       const qty = 1 + Math.floor(rand() * 3);
       const isWin = rand() < 0.53;
 
-      // Entry between 09:35 and 11:30 ET (approx, using local offset-agnostic hour)
+      // Entry between 09:35 and 10:59 New York time (daylight saving included).
       const hour = 9 + Math.floor(rand() * 2);
       const minute = 35 + Math.floor(rand() * 25);
-      const entryTime = new Date(d);
-      entryTime.setHours(hour, minute, 0, 0);
+      const entryTime = etWallToUtc(y, mo, dd, hour, minute, 0);
       const holdMin = 3 + Math.floor(rand() * 90);
       const exitTime = new Date(entryTime.getTime() + holdMin * 60000);
 

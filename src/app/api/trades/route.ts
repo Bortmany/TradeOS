@@ -15,8 +15,60 @@ import {
   TRADE_FUTURE_ERROR,
 } from "@/lib/validation";
 import { refuseDemo } from "@/lib/demo-guard";
+import { isSkippedWallTime, parseTradeTimeInput, resolveTimeZone } from "@/lib/utils";
 
-const schema = z
+// Plain-English field names: a failed check answers "Quantity must be more
+// than 0." (and which box it was), not a generic "check the fields".
+const TRADE_FIELD_LABELS: Record<string, string> = {
+  accountId: "Account",
+  symbol: "Symbol",
+  side: "Side",
+  entryPrice: "Entry price",
+  exitPrice: "Exit price",
+  quantity: "Quantity",
+  entryTime: "Entry time",
+  exitTime: "Exit time",
+  fees: "Fees",
+  strategyTag: "Strategy tag",
+  notes: "Notes",
+  whyEntered: "Why I entered",
+  emotions: "Emotion",
+  tags: "Tags",
+};
+
+/**
+ * A trade time from the form. The manual-entry boxes send a wall-clock reading
+ * with no zone ("2026-11-19T10:00"); it is read in the trader's zone from
+ * Settings — never the browser's or the server's own clock — so 10:00 typed by
+ * a New York-set trader is 10:00 ET whatever computer it came from.
+ */
+function tradeTime(zone: string, label: string) {
+  return z
+    .string({ required_error: `${label} is required.` })
+    .trim()
+    .min(1, `${label} is required.`)
+    .max(40)
+    .transform((v, ctx) => {
+      // The spring-forward hour never appears on the clock: say so, rather
+      // than moving it an hour on and then (confusingly) reporting the exit
+      // as before the entry.
+      if (isSkippedWallTime(v, zone)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `${label} ${v.slice(11, 16)} doesn't exist on that day — the clocks go forward an hour then. Pick a time outside the skipped hour.`,
+        });
+        return z.NEVER;
+      }
+      const d = parseTradeTimeInput(v, zone);
+      if (!d) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label} isn't a valid date and time.` });
+        return z.NEVER;
+      }
+      return d;
+    });
+}
+
+const buildSchema = (zone: string) => z
   .object({
     accountId: z.string().min(1),
     symbol: z.string().min(1).max(40),
@@ -26,8 +78,12 @@ const schema = z
     entryPrice: z.coerce.number().finite().min(-MAX_TRADE_PRICE).max(MAX_TRADE_PRICE),
     exitPrice: z.coerce.number().finite().min(-MAX_TRADE_PRICE).max(MAX_TRADE_PRICE).optional().nullable(),
     quantity: z.coerce.number().finite().positive().max(MAX_TRADE_QUANTITY),
-    entryTime: z.coerce.date(),
-    exitTime: z.coerce.date().optional().nullable(),
+    entryTime: tradeTime(zone, "Entry time"),
+    // An empty exit box means the trade is still open.
+    exitTime: z.preprocess(
+      (v) => (v === "" ? null : v),
+      tradeTime(zone, "Exit time").optional().nullable()
+    ),
     fees: z.coerce.number().finite().min(-MAX_TRADE_FEES).max(MAX_TRADE_FEES).default(0),
     strategyTag: z.string().max(120).optional().nullable(),
     // Match the length caps the PATCH route already enforces.
@@ -54,7 +110,7 @@ export const POST = withUser(async (user, req: Request) => {
   if (limited) return limited;
 
   try {
-    const d = schema.parse(await req.json());
+    const d = buildSchema(resolveTimeZone(user.timezone)).parse(await req.json());
     // A trade from the future (e.g. a 2030 typo) would be counted in every stat
     // and score — refuse it with a message that says what to fix.
     if (!isNotFutureTrade(d.entryTime, d.exitTime)) {
@@ -130,6 +186,8 @@ export const POST = withUser(async (user, req: Request) => {
 
     return NextResponse.json({ ok: true, id: tradeId });
   } catch (err) {
-    return apiErrorResponse(err, { validationMessage: "Please check the trade fields." });
+    return apiErrorResponse(err, { validationMessage: "Please check the trade fields.",
+      fieldLabels: TRADE_FIELD_LABELS,
+    });
   }
 });

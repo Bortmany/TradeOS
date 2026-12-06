@@ -21,6 +21,16 @@ const patchSchema = z.object({
   tags: z.string().max(500).optional().nullable(),
 });
 
+// Plain-English field names so a failed save says which box and why
+// ("Notes can be at most 5,000 characters.").
+const JOURNAL_FIELD_LABELS: Record<string, string> = {
+  notes: "Notes",
+  whyEntered: "Why I entered",
+  emotions: "Emotions",
+  strategyTag: "Strategy tag",
+  tags: "Tags",
+};
+
 export const PATCH = withUser(async (
   user,
   req: Request,
@@ -54,7 +64,9 @@ export const PATCH = withUser(async (
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    return apiErrorResponse(err, { validationMessage: "Please check the journal fields." });
+    return apiErrorResponse(err, { validationMessage: "Please check the journal fields.",
+      fieldLabels: JOURNAL_FIELD_LABELS,
+    });
   }
 });
 

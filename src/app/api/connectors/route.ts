@@ -9,7 +9,6 @@ import { MT5_LIVE_MESSAGES } from "@/lib/connectors/metaapi";
 import { removeBridgeAccounts } from "@/lib/connectors/mt5-access";
 import { syncConnection } from "@/lib/connectors/sync";
 import { withinLimit } from "@/lib/billing/plans";
-import type { Plan } from "@/lib/types";
 import {
   enforceUserRateLimit,
   USER_EXTERNAL_LIMIT,
@@ -115,7 +114,7 @@ export const POST = withUser(async (user, req: Request) => {
 
       // Plan gate: connected accounts count toward the account limit.
       const accountCount = await prisma.tradingAccount.count({ where: { userId: user.id } });
-      if (!withinLimit(user.plan as Plan, user.billingStatus, "maxAccounts", accountCount)) {
+      if (!withinLimit(user, "maxAccounts", accountCount)) {
         return NextResponse.json(
           { ok: false, error: "Your plan's account limit is reached. Upgrade to link more accounts." },
           { status: 403 }

@@ -25,6 +25,15 @@ import { ScreenshotPicker } from "@/components/journal/screenshot-picker";
 import { cn, parseTags } from "@/lib/utils";
 
 const WHY_MAX = 2000;
+const NOTES_MAX = 5000;
+
+/** API field → its box id, so a save error lands beside the right box. */
+const JOURNAL_FIELD_IDS: Record<string, string> = {
+  whyEntered: "whyEntered",
+  notes: "notes",
+  emotions: "emotions",
+  strategyTag: "strategyTag",
+};
 
 interface Props {
   tradeId: string;
@@ -79,6 +88,8 @@ export function TradeEditor({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Which box the server's message is about, so it shows beside that box.
+  const [errorField, setErrorField] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   // The "Why I entered" box starts three lines tall and grows to about eight.
@@ -98,6 +109,7 @@ export function TradeEditor({
     setSaving(true);
     setSaved(false);
     setError(null);
+    setErrorField(null);
     try {
       const res = await fetch(`/api/trades/${tradeId}`, {
         method: "PATCH",
@@ -110,7 +122,12 @@ export function TradeEditor({
         }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error ?? "Save failed.");
+      if (!res.ok || !data.ok) {
+        const field = typeof data.field === "string" && data.field in JOURNAL_FIELD_IDS ? data.field : null;
+        setErrorField(field);
+        if (field) document.getElementById(JOURNAL_FIELD_IDS[field])?.focus();
+        throw new Error(data.error ?? "Save failed.");
+      }
       setSaved(true);
       setBase({ why: whyVal, notes: notesVal, emotions: emotionsVal, strategy: strategyVal });
       router.refresh();
@@ -125,6 +142,7 @@ export function TradeEditor({
   async function remove() {
     setDeleting(true);
     setError(null);
+    setErrorField(null);
     try {
       const res = await fetch(`/api/trades/${tradeId}`, { method: "DELETE" });
       const data = await res.json();
@@ -147,6 +165,26 @@ export function TradeEditor({
     strategyVal !== base.strategy;
   const stripVisible = dirty || saved;
   const atWhyLimit = whyVal.length >= WHY_MAX;
+  const atNotesLimit = notesVal.length >= NOTES_MAX;
+
+  /** Error wiring + red border for the box the last save error was about. */
+  function invalid(field: string, describedBy?: string) {
+    const bad = Boolean(error) && errorField === field;
+    return {
+      "aria-invalid": bad || undefined,
+      "aria-describedby": cn(describedBy, bad && `${field}-error`) || undefined,
+      bad,
+    };
+  }
+
+  function fieldMessage(field: string) {
+    if (!error || errorField !== field) return null;
+    return (
+      <p id={`${field}-error`} role="alert" className="text-xs text-loss">
+        {error}
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -163,7 +201,8 @@ export function TradeEditor({
           value={whyVal}
           maxLength={WHY_MAX}
           onChange={(e) => setWhyVal(e.target.value.slice(0, WHY_MAX))}
-          aria-describedby="whyEntered-help whyEntered-count"
+          aria-invalid={invalid("whyEntered").bad || undefined}
+          aria-describedby={invalid("whyEntered", "whyEntered-help whyEntered-count")["aria-describedby"]}
           placeholder="e.g. Broke above the opening range on rising volume. Plan: stop under the range low, target 2R."
           className="min-h-[96px] resize-none text-base md:text-sm"
         />
@@ -177,6 +216,7 @@ export function TradeEditor({
           {atWhyLimit && <span className="me-2">That&apos;s the 2,000-character limit.</span>}
           {whyVal.length.toLocaleString("en-US")} / 2,000
         </p>
+        {fieldMessage("whyEntered")}
       </div>
 
       <TradeChecklist tradeId={tradeId} demo={demo} />
@@ -201,7 +241,12 @@ export function TradeEditor({
           value={strategyVal}
           onChange={(e) => setStrategyVal(e.target.value)}
           placeholder="e.g. vwap_reclaim"
+          maxLength={120}
+          aria-invalid={invalid("strategyTag").bad || undefined}
+          aria-describedby={invalid("strategyTag")["aria-describedby"]}
+          className={invalid("strategyTag").bad ? "border-loss" : undefined}
         />
+        {fieldMessage("strategyTag")}
       </div>
 
       <div className="space-y-1.5">
@@ -216,7 +261,12 @@ export function TradeEditor({
           value={emotionsVal}
           onChange={(e) => setEmotionsVal(e.target.value)}
           placeholder="Comma-separated e.g. confident, fomo"
+          maxLength={500}
+          aria-invalid={invalid("emotions").bad || undefined}
+          aria-describedby={invalid("emotions")["aria-describedby"]}
+          className={invalid("emotions").bad ? "border-loss" : undefined}
         />
+        {fieldMessage("emotions")}
         {emotionTags.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-1">
             {emotionTags.map((t) => (
@@ -238,10 +288,24 @@ export function TradeEditor({
         <Textarea
           id="notes"
           value={notesVal}
-          onChange={(e) => setNotesVal(e.target.value)}
+          maxLength={NOTES_MAX}
+          onChange={(e) => setNotesVal(e.target.value.slice(0, NOTES_MAX))}
+          aria-invalid={invalid("notes").bad || undefined}
+          aria-describedby={invalid("notes", "notes-count")["aria-describedby"]}
           placeholder="What was the thesis? How did you manage it? What would you repeat or avoid?"
-          className="min-h-[120px]"
+          className={cn("min-h-[120px]", invalid("notes").bad && "border-loss")}
         />
+        <p
+          id="notes-count"
+          className={cn(
+            "text-end text-2xs tabular",
+            notesVal.length >= 4500 ? "text-warning" : "text-muted-foreground"
+          )}
+        >
+          {atNotesLimit && <span className="me-2">That&apos;s the 5,000-character limit.</span>}
+          {notesVal.length.toLocaleString("en-US")} / 5,000
+        </p>
+        {fieldMessage("notes")}
       </div>
 
       <ScreenshotPicker
@@ -252,7 +316,7 @@ export function TradeEditor({
         demo={demo}
       />
 
-      {error && (
+      {error && !errorField && (
         <p className="rounded-md border border-loss/30 bg-loss-muted px-3 py-2 text-sm text-loss">
           {error}
         </p>

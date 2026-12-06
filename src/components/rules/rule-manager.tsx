@@ -3,15 +3,19 @@
 // TradeOS — Rule Engine interactive layer.
 // Small client components the (server) /rules page drops in for every mutation:
 //   • NewRuleBookButton      — create-rulebook dialog
+//   • EditRuleBookButton     — edit a book (name, notes, scope)
 //   • RuleBookActiveToggle   — flip a book active/inactive
 //   • RuleBookDeleteButton   — delete a book
+//   • RuleBookControls       — the three above, side by side, for a book card
+//   • RuleBookNotices        — page-level "deleted elsewhere" notices above the list
 //   • AddRuleButton          — add a rule to a book (type-driven config form)
 //   • RuleRowActions         — edit / delete a single rule
 // All call the JSON APIs then router.refresh() to re-render server data.
 
-import { useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Pencil, Trash2 } from "lucide-react";
+import { Info, Loader2, Plus, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +43,7 @@ import {
 } from "@/components/ui/tooltip";
 import { RULE_TYPES, SEVERITIES, type RuleType, type Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { adherenceCountsLabel } from "@/lib/rules/explain";
 
 const RULE_TYPE_LABELS: Record<RuleType, string> = {
   time_window: "Time Window",
@@ -59,7 +64,7 @@ const SEVERITY_LABELS: Record<Severity, string> = {
 
 const SCOPES = [
   { value: "all", label: "All trades" },
-  { value: "strategy", label: "Strategy tag" },
+  { value: "strategy", label: "Strategy" },
   { value: "account", label: "Account" },
 ] as const;
 
@@ -67,69 +72,170 @@ const SCOPES = [
 // shared fetch helper
 // --------------------------------------------------------------------------
 
+// `gone` is true when the server answered 404 — the rulebook or rule was
+// already deleted (another tab, another device). Callers show the server's
+// message and refresh the page so the stale item disappears.
 async function mutate(
   url: string,
   method: "POST" | "PATCH" | "DELETE",
   body: unknown
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; gone?: boolean }> {
   try {
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = await res.json();
-    if (!res.ok || !data.ok) return { ok: false, error: data.error ?? "Request failed." };
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: typeof data?.error === "string" ? data.error : "Request failed.",
+        gone: res.status === 404,
+      };
+    }
     return { ok: true };
   } catch {
-    return { ok: false, error: "Network error." };
+    return { ok: false, error: "Network error. Check your connection and try again." };
   }
 }
 
+/** The server's "not found" message plus what most likely happened. */
+function goneMessage(error: string | undefined): string {
+  return `${error ?? "Not found."} It may have been deleted in another tab or on another device.`;
+}
+
 // --------------------------------------------------------------------------
-// New rulebook
+// New / edit rulebook
 // --------------------------------------------------------------------------
+
+/** The trader's own accounts and the strategy tags already on their trades —
+ *  what the Scope pick-lists offer (loaded by `getRuleBooksWithStats`). */
+export interface ScopeOptions {
+  accounts: { id: string; name: string }[];
+  strategies: string[];
+}
+
+export interface RuleBookInit {
+  id: string;
+  name: string;
+  description: string | null;
+  scope: string;
+  scopeValue: string | null;
+}
 
 // `disabled` + `limitLabel` mirror AccountDialog: when the plan's cap is
 // reached the button explains why instead of letting the server refuse.
 export function NewRuleBookButton({
   disabled = false,
   limitLabel,
+  options,
 }: {
   disabled?: boolean;
   limitLabel?: string;
-} = {}) {
-  const router = useRouter();
+  options: ScopeOptions;
+}) {
   const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size="sm" disabled={disabled} onClick={() => setOpen(true)}>
+        <Plus className="h-4 w-4" /> New Rulebook
+      </Button>
+      <RuleBookFormDialog
+        open={open}
+        onOpenChange={setOpen}
+        options={options}
+        description={limitLabel}
+      />
+    </>
+  );
+}
+
+export function EditRuleBookButton({ book, options }: { book: RuleBookInit; options: ScopeOptions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <TooltipProvider delayDuration={300}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-11 w-11 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
+              aria-label="Edit rulebook"
+              onClick={() => setOpen(true)}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Edit rulebook</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <RuleBookFormDialog open={open} onOpenChange={setOpen} options={options} book={book} />
+    </>
+  );
+}
+
+function RuleBookFormDialog({
+  open,
+  onOpenChange,
+  options,
+  book,
+  description: headerNote,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  options: ScopeOptions;
+  book?: RuleBookInit;
+  description?: string;
+}) {
+  const router = useRouter();
+  const editing = !!book;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [scope, setScope] = useState<string>("all");
-  const [scopeValue, setScopeValue] = useState("");
+  const [name, setName] = useState(book?.name ?? "");
+  const [description, setDescription] = useState(book?.description ?? "");
+  const [scope, setScope] = useState<string>(book?.scope ?? "all");
+  const [scopeValue, setScopeValue] = useState(book?.scopeValue ?? "");
+  // Set when the server said the rulebook (or picked account) no longer
+  // exists; closing the dialog then refreshes the page so it disappears.
+  const [stale, setStale] = useState(false);
 
   function reset() {
-    setName("");
-    setDescription("");
-    setScope("all");
-    setScopeValue("");
+    setName(book?.name ?? "");
+    setDescription(book?.description ?? "");
+    setScope(book?.scope ?? "all");
+    setScopeValue(book?.scopeValue ?? "");
     setError(null);
   }
 
+  // An account the trader has since deleted is not offered (they must pick again).
+  const accountPicked = options.accounts.some((a) => a.id === scopeValue);
+  const noAccounts = scope === "account" && options.accounts.length === 0;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (scope === "account" && !accountPicked) return setError("Pick one of your accounts.");
+    if (scope === "strategy" && !scopeValue.trim()) return setError("Pick or type a strategy.");
     setLoading(true);
     setError(null);
-    const res = await mutate("/api/rulebooks", "POST", {
+    const body = {
       name,
       description: description || null,
       scope,
+      // Only an account / strategy scope carries a value — never a stale one.
       scopeValue: scope === "all" ? null : scopeValue || null,
-    });
+    };
+    const res = editing
+      ? await mutate("/api/rulebooks", "PATCH", { id: book!.id, ...body })
+      : await mutate("/api/rulebooks", "POST", body);
     setLoading(false);
-    if (!res.ok) return setError(res.error ?? "Failed.");
-    setOpen(false);
-    reset();
+    if (!res.ok) {
+      if (res.gone) setStale(true);
+      return setError(res.gone && editing ? goneMessage(res.error) : (res.error ?? "Failed."));
+    }
+    onOpenChange(false);
+    if (!editing) reset();
     router.refresh();
   }
 
@@ -137,18 +243,21 @@ export function NewRuleBookButton({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        setOpen(o);
-        if (!o) reset();
+        onOpenChange(o);
+        if (!o) {
+          reset();
+          if (stale) {
+            setStale(false);
+            router.refresh();
+          }
+        }
       }}
     >
-      <Button size="sm" disabled={disabled} onClick={() => setOpen(true)}>
-        <Plus className="h-4 w-4" /> New Rulebook
-      </Button>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New rulebook</DialogTitle>
+          <DialogTitle>{editing ? "Edit rulebook" : "New rulebook"}</DialogTitle>
           <DialogDescription>
-            {limitLabel ?? "Group related rules. Scope decides which trades it applies to."}
+            {headerNote ?? "Group related rules. Scope decides which trades it applies to."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
@@ -172,11 +281,19 @@ export function NewRuleBookButton({
               className="min-h-[60px]"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Scope</Label>
-              <Select value={scope} onValueChange={setScope}>
-                <SelectTrigger>
+              <Label htmlFor="rb-scope">Scope</Label>
+              <Select
+                value={scope}
+                onValueChange={(v) => {
+                  setScope(v);
+                  // A value only makes sense for the scope it was picked for.
+                  setScopeValue(v === (book?.scope ?? "all") ? (book?.scopeValue ?? "") : "");
+                  setError(null);
+                }}
+              >
+                <SelectTrigger id="rb-scope">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -188,25 +305,67 @@ export function NewRuleBookButton({
                 </SelectContent>
               </Select>
             </div>
-            {scope !== "all" && (
+            {scope === "account" && !noAccounts && (
               <div className="space-y-1.5">
-                <Label htmlFor="rb-scopeval">
-                  {scope === "strategy" ? "Strategy tag" : "Account id"}
-                </Label>
+                <Label htmlFor="rb-account">Account</Label>
+                <Select value={accountPicked ? scopeValue : ""} onValueChange={setScopeValue}>
+                  <SelectTrigger id="rb-account">
+                    <SelectValue placeholder="Pick an account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {options.accounts.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {editing && book?.scope === "account" && book.scopeValue && !options.accounts.some((a) => a.id === book.scopeValue) && (
+                  <p className="text-2xs text-warning">The account this rulebook used was removed. Pick another.</p>
+                )}
+              </div>
+            )}
+            {scope === "strategy" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="rb-strategy">Strategy</Label>
                 <Input
-                  id="rb-scopeval"
+                  id="rb-strategy"
+                  list="rb-strategy-options"
                   value={scopeValue}
                   onChange={(e) => setScopeValue(e.target.value)}
-                  placeholder={scope === "strategy" ? "vwap_reclaim" : "account id"}
+                  placeholder="vwap_reclaim"
+                  autoComplete="off"
+                  maxLength={200}
                 />
+                <datalist id="rb-strategy-options">
+                  {options.strategies.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+                <p className="text-2xs text-muted-foreground">
+                  {options.strategies.length > 0
+                    ? "Pick one you've tagged trades with, or type a new one."
+                    : "Type the strategy tag you put on your trades."}
+                </p>
               </div>
             )}
           </div>
+          {noAccounts && (
+            <div className="rounded-lg border border-border bg-surface-raised p-3 text-sm">
+              <p className="font-medium">You don&apos;t have a trading account yet.</p>
+              <p className="mt-1 text-muted-foreground">
+                Add one first, then come back to point this rulebook at it.{" "}
+                <Link href="/accounts" className="font-medium text-primary underline underline-offset-2">
+                  Go to Accounts
+                </Link>
+              </p>
+            </div>
+          )}
           {error && <FormError message={error} />}
           <DialogFooter>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || noAccounts}>
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Create rulebook
+              {editing ? "Save changes" : "Create rulebook"}
             </Button>
           </DialogFooter>
         </form>
@@ -219,8 +378,130 @@ export function NewRuleBookButton({
 // Rulebook active toggle & delete
 // --------------------------------------------------------------------------
 
-export function RuleBookActiveToggle({ id, isActive }: { id: string; isActive: boolean }) {
+/** Lets a rulebook's controls take its whole card off the page. */
+const RuleBookGoneContext = createContext<(() => void) | null>(null);
+
+/** Posts a page-level "this rulebook was deleted elsewhere" notice. */
+const RuleBookNoticeContext = createContext<((name: string) => void) | null>(null);
+
+/** How long a "deleted elsewhere" notice stays up unless dismissed sooner. */
+const GONE_NOTICE_MS = 6000;
+
+/**
+ * Wraps the Rules page's whole list. When a rulebook turns out to have been
+ * deleted in another tab or on another device, its card is removed and a
+ * notice explaining why appears here, ABOVE the list and outside it, for a few
+ * seconds (or until dismissed). It has to live outside the cards: the page
+ * refresh that follows repaints the list, and a note inside the vanished card
+ * used to disappear with it after a few milliseconds. This provider sits at
+ * the same place in the page on every render, so the refresh keeps its state.
+ * The live region is always present, so screen readers announce each notice.
+ */
+export function RuleBookNotices({ children }: { children: React.ReactNode }) {
+  const [notices, setNotices] = useState<{ id: number; name: string }[]>([]);
+  const nextId = useRef(0);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+
+  const dismiss = useCallback((id: number) => {
+    const t = timers.current.get(id);
+    if (t) clearTimeout(t);
+    timers.current.delete(id);
+    setNotices((list) => list.filter((n) => n.id !== id));
+  }, []);
+
+  const post = useCallback(
+    (name: string) => {
+      const id = ++nextId.current;
+      setNotices((list) => [...list.filter((n) => n.name !== name), { id, name }]);
+      timers.current.set(id, setTimeout(() => dismiss(id), GONE_NOTICE_MS));
+    },
+    [dismiss]
+  );
+
+  useEffect(() => {
+    const all = timers.current;
+    return () => all.forEach((t) => clearTimeout(t));
+  }, []);
+
+  return (
+    <RuleBookNoticeContext.Provider value={post}>
+      <div>
+      {/* Sticky just under the top bar, so the notice stays in view even when
+          the vanished card was far down the page. Empty, it takes no space. */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="sticky top-16 z-20 space-y-2 [&:not(:empty)]:mb-6"
+      >
+        {notices.map((n) => (
+          <div
+            key={n.id}
+            className="flex items-start gap-3 rounded-lg border border-info/40 bg-surface-raised px-4 py-3 text-sm text-foreground shadow-md"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+            <p className="min-w-0 flex-1 break-words">
+              &ldquo;{n.name}&rdquo; was deleted in another tab or on another device, so it has
+              been removed from this list.
+            </p>
+            <button
+              type="button"
+              onClick={() => dismiss(n.id)}
+              aria-label="Dismiss"
+              className="-m-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:opacity-70 sm:h-8 sm:w-8"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-6">{children}</div>
+      </div>
+    </RuleBookNoticeContext.Provider>
+  );
+}
+
+/**
+ * Wraps one rulebook card. When a control finds the rulebook already deleted
+ * (in another tab or on another device), the card is taken off the page AT
+ * ONCE and the page-level notice (RuleBookNotices) says why. The page refresh
+ * still runs, so the list matches the server once it lands.
+ */
+export function RuleBookCardShell({ name, children }: { name: string; children: React.ReactNode }) {
+  const [gone, setGone] = useState(false);
+  const notify = useContext(RuleBookNoticeContext);
+  const markGone = useCallback(() => {
+    setGone(true);
+    notify?.(name);
+  }, [notify, name]);
+  if (gone) {
+    // Without the page-level notice (never on the Rules page), keep the old
+    // one-line note so the card never vanishes unexplained.
+    if (notify) return null;
+    return (
+      <p
+        role="status"
+        className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground"
+      >
+        &ldquo;{name}&rdquo; was deleted in another tab or on another device, so it has been
+        removed from this list.
+      </p>
+    );
+  }
+  return <RuleBookGoneContext.Provider value={markGone}>{children}</RuleBookGoneContext.Provider>;
+}
+
+export function RuleBookActiveToggle({
+  id,
+  isActive,
+  onError,
+}: {
+  id: string;
+  isActive: boolean;
+  /** Where a failed switch explains itself (null clears the message). */
+  onError?: (message: string | null) => void;
+}) {
   const router = useRouter();
+  const markGone = useContext(RuleBookGoneContext);
   const [on, setOn] = useState(isActive);
   const [pending, setPending] = useState(false);
 
@@ -228,10 +509,23 @@ export function RuleBookActiveToggle({ id, isActive }: { id: string; isActive: b
     const next = !on;
     setPending(true);
     setOn(next);
+    onError?.(null);
     const res = await mutate("/api/rulebooks", "PATCH", { id, isActive: next });
     setPending(false);
     if (!res.ok) {
       setOn(!next); // revert
+      if (res.gone) {
+        // Already deleted elsewhere: the card makes way for a one-line note
+        // straight away (see RuleBookCardShell), and the page refreshes.
+        if (markGone) {
+          markGone();
+        } else {
+          onError?.(`${goneMessage(res.error)} Updating the list…`);
+        }
+        router.refresh();
+        return;
+      }
+      onError?.(`Couldn't switch this rulebook ${next ? "on" : "off"}. ${res.error ?? ""}`.trim());
       return;
     }
     router.refresh();
@@ -246,7 +540,9 @@ export function RuleBookActiveToggle({ id, isActive }: { id: string; isActive: b
       onClick={toggle}
       disabled={pending}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50",
+        // The before: layer is an invisible 44px-tall tap area on phones; the
+        // visible switch stays its usual size.
+        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] sm:before:hidden",
         on ? "bg-primary" : "bg-muted"
       )}
     >
@@ -260,23 +556,71 @@ export function RuleBookActiveToggle({ id, isActive }: { id: string; isActive: b
   );
 }
 
+/** A rulebook card's switch, edit and delete buttons, plus the line where a
+ *  failed switch explains itself (the switch has no dialog of its own). */
+export function RuleBookControls({
+  book,
+  isActive,
+  options,
+}: {
+  book: RuleBookInit;
+  isActive: boolean;
+  options: ScopeOptions;
+}) {
+  const [toggleError, setToggleError] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col gap-1 sm:items-end">
+      <div className="flex items-center gap-1 sm:gap-2">
+        <RuleBookActiveToggle id={book.id} isActive={isActive} onError={setToggleError} />
+        <EditRuleBookButton book={book} options={options} />
+        <RuleBookDeleteButton id={book.id} name={book.name} />
+      </div>
+      {toggleError && (
+        <p role="alert" className="text-xs text-loss sm:max-w-xs sm:text-right">
+          {toggleError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RuleBookDeleteButton({ id, name }: { id: string; name: string }) {
   const router = useRouter();
+  const markGone = useContext(RuleBookGoneContext);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The rulebook was already gone: the dialog says so and offers Close, and
+  // closing it refreshes the page so the stale rulebook disappears.
+  const [gone, setGone] = useState(false);
 
   async function confirm() {
     setLoading(true);
+    setError(null);
     const res = await mutate("/api/rulebooks", "DELETE", { id });
     setLoading(false);
-    if (res.ok) {
-      setOpen(false);
-      router.refresh();
+    if (!res.ok) {
+      setGone(!!res.gone);
+      return setError(res.gone ? goneMessage(res.error) : (res.error ?? "Couldn't delete it."));
+    }
+    setOpen(false);
+    router.refresh();
+  }
+
+  function onOpenChange(o: boolean) {
+    setOpen(o);
+    if (!o) {
+      setError(null);
+      if (gone) {
+        setGone(false);
+        markGone?.();
+        router.refresh();
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Hover hint so the icon-only button explains itself. */}
       <TooltipProvider delayDuration={300}>
         <Tooltip>
@@ -284,7 +628,7 @@ export function RuleBookDeleteButton({ id, name }: { id: string; name: string })
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-loss"
+              className="h-11 w-11 text-muted-foreground hover:text-loss sm:h-7 sm:w-7"
               aria-label="Delete rulebook"
               onClick={() => setOpen(true)}
             >
@@ -301,14 +645,21 @@ export function RuleBookDeleteButton({ id, name }: { id: string; name: string })
             Delete &ldquo;{name}&rdquo; and all its rules? This cannot be undone.
           </DialogDescription>
         </DialogHeader>
+        {error && <FormError message={error} />}
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={confirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            Delete
-          </Button>
+          {gone ? (
+            <Button onClick={() => onOpenChange(false)}>Close</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={confirm} disabled={loading}>
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                Delete
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -426,6 +777,9 @@ function RuleFormDialog({
   const editing = !!rule;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the server said the rule or its rulebook no longer exists;
+  // closing the dialog then refreshes the page so the stale item disappears.
+  const [stale, setStale] = useState(false);
 
   const [name, setName] = useState(rule?.name ?? "");
   const [type, setType] = useState<RuleType>(rule?.type ?? "time_window");
@@ -468,13 +822,28 @@ function RuleFormDialog({
           config,
         });
     setLoading(false);
-    if (!res.ok) return setError(res.error ?? "Failed.");
+    if (!res.ok) {
+      if (res.gone) setStale(true);
+      return setError(res.gone ? goneMessage(res.error) : (res.error ?? "Failed."));
+    }
     onOpenChange(false);
     router.refresh();
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) {
+          setError(null);
+          if (stale) {
+            setStale(false);
+            router.refresh();
+          }
+        }
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{editing ? "Edit rule" : "Add rule"}</DialogTitle>
@@ -524,6 +893,7 @@ function RuleFormDialog({
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-2xs text-muted-foreground">{adherenceCountsLabel(severity)}</p>
             </div>
           </div>
 
@@ -533,7 +903,7 @@ function RuleFormDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="r-weight">Weight</Label>
+            <Label htmlFor="r-weight">Weight in trade grade</Label>
             <Input
               id="r-weight"
               type="number"
@@ -544,6 +914,10 @@ function RuleFormDialog({
               placeholder="1–100"
               className="w-28"
             />
+            <p className="text-2xs text-muted-foreground">
+              How much this rule counts in each trade&apos;s compliance score. It does not change
+              Rule adherence — severity does that.
+            </p>
           </div>
 
           {error && <FormError message={error} />}
@@ -794,15 +1168,26 @@ export function AddRuleButton({
   limitLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // A fresh key on every open gives a blank form; the dialog itself stays
+  // mounted on close (see RuleRowActions for why).
+  const [formKey, setFormKey] = useState(0);
   return (
     <>
       {disabled && limitLabel && (
         <p className="mr-3 text-2xs text-muted-foreground">{limitLabel}</p>
       )}
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={disabled}
+        onClick={() => {
+          setFormKey((k) => k + 1);
+          setOpen(true);
+        }}
+      >
         <Plus className="h-4 w-4" /> Add rule
       </Button>
-      {open && <RuleFormDialog bookId={bookId} open={open} onOpenChange={setOpen} />}
+      <RuleFormDialog key={formKey} bookId={bookId} open={open} onOpenChange={setOpen} />
     </>
   );
 }
@@ -814,16 +1199,35 @@ export function AddRuleButton({
 export function RuleRowActions({ bookId, rule }: { bookId: string; rule: RuleInit }) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
+  const [editKey, setEditKey] = useState(0);
   const [delOpen, setDelOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [delError, setDelError] = useState<string | null>(null);
+  // The rule was already gone: the dialog says so and offers Close, and
+  // closing it refreshes the page so the stale rule disappears.
+  const [gone, setGone] = useState(false);
 
   async function confirmDelete() {
     setLoading(true);
+    setDelError(null);
     const res = await mutate("/api/rules", "DELETE", { id: rule.id });
     setLoading(false);
-    if (res.ok) {
-      setDelOpen(false);
-      router.refresh();
+    if (!res.ok) {
+      setGone(!!res.gone);
+      return setDelError(res.gone ? goneMessage(res.error) : (res.error ?? "Couldn't delete it."));
+    }
+    setDelOpen(false);
+    router.refresh();
+  }
+
+  function onDelOpenChange(o: boolean) {
+    setDelOpen(o);
+    if (!o) {
+      setDelError(null);
+      if (gone) {
+        setGone(false);
+        router.refresh();
+      }
     }
   }
 
@@ -836,9 +1240,12 @@ export function RuleRowActions({ bookId, rule }: { bookId: string; rule: RuleIni
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              className="h-11 w-11 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
               aria-label="Edit rule"
-              onClick={() => setEditOpen(true)}
+              onClick={() => {
+                setEditKey((k) => k + 1);
+                setEditOpen(true);
+              }}
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
@@ -850,7 +1257,7 @@ export function RuleRowActions({ bookId, rule }: { bookId: string; rule: RuleIni
             <Button
               variant="ghost"
               size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-loss"
+              className="h-11 w-11 text-muted-foreground hover:text-loss sm:h-7 sm:w-7"
               aria-label="Delete rule"
               onClick={() => setDelOpen(true)}
             >
@@ -861,11 +1268,20 @@ export function RuleRowActions({ bookId, rule }: { bookId: string; rule: RuleIni
         </Tooltip>
       </TooltipProvider>
 
-      {editOpen && (
-        <RuleFormDialog bookId={bookId} rule={rule} open={editOpen} onOpenChange={setEditOpen} />
-      )}
+      {/* Kept mounted (it animates closed, like the rulebook dialog) and given
+          a fresh key on each open so the form starts from the saved rule.
+          Unmounting it in the same moment as router.refresh() made the
+          production build drop that refresh: the edited row and Rule
+          adherence stayed stale until a reload. */}
+      <RuleFormDialog
+        key={editKey}
+        bookId={bookId}
+        rule={rule}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+      />
 
-      <Dialog open={delOpen} onOpenChange={setDelOpen}>
+      <Dialog open={delOpen} onOpenChange={onDelOpenChange}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Delete rule</DialogTitle>
@@ -873,14 +1289,21 @@ export function RuleRowActions({ bookId, rule }: { bookId: string; rule: RuleIni
               Delete &ldquo;{rule.name}&rdquo;? Its evaluation history will be removed.
             </DialogDescription>
           </DialogHeader>
+          {delError && <FormError message={delError} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDelOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={loading}>
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Delete
-            </Button>
+            {gone ? (
+              <Button onClick={() => onDelOpenChange(false)}>Close</Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => onDelOpenChange(false)} disabled={loading}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={confirmDelete} disabled={loading}>
+                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Delete
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -4,8 +4,9 @@
 
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, AlertTriangle } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Lock } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { hasFeature } from "@/lib/billing/plans";
 import { getBacktestRun } from "@/lib/backtest-data";
 import { computeDrawdownSeries } from "@/lib/analytics";
 import {
@@ -74,12 +75,22 @@ export default async function BacktestDetailPage({
   const cfg = (run.config ?? {}) as StoredConfig;
   const kindLabel = BACKTEST_KIND_LABELS[run.kind as BacktestKind] ?? run.kind;
   const tz = resolveTimeZone(user.timezone);
+  // Backtesting access ended (trial over / plan lapsed): the saved test stays
+  // fully viewable, read-only — no editing (the API refuses it too), delete
+  // still allowed. Matches what the Backtesting list says.
+  const readOnly = !hasFeature(user, "backtesting");
 
   return (
     <div className="container max-w-7xl space-y-6 py-6">
       <PageHeader title={run.name} description={`${kindLabel} test · ${formatDate(run.createdAt, tz)}`}>
         <div className="flex items-center gap-2">
-          <RunRowActions id={run.id} name={run.name} notes={run.notes} redirectTo="/backtest" />
+          <RunRowActions
+            id={run.id}
+            name={run.name}
+            notes={run.notes}
+            redirectTo="/backtest"
+            canEdit={!readOnly}
+          />
           <Button asChild variant="outline" size="sm">
             <Link href="/backtest">
               <ArrowLeft className="h-4 w-4" /> All tests
@@ -89,6 +100,21 @@ export default async function BacktestDetailPage({
       </PageHeader>
 
       <SimulatedDisclaimer />
+
+      {readOnly && (
+        <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning-muted px-4 py-3 text-sm text-warning sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              This saved test is read-only on your plan. Upgrade to Pro to edit it and run new
+              tests.
+            </span>
+          </div>
+          <Button asChild size="sm" className="shrink-0 self-start sm:self-auto">
+            <Link href="/settings/billing">Upgrade to Pro</Link>
+          </Button>
+        </div>
+      )}
 
       {run.status === "failed" || !results || results.error ? (
         <Card>
@@ -103,7 +129,7 @@ export default async function BacktestDetailPage({
           </CardContent>
         </Card>
       ) : (
-        <BacktestResultsView run={run} results={results} cfg={cfg} tz={tz} />
+        <BacktestResultsView run={run} results={results} cfg={cfg} tz={tz} readOnly={readOnly} />
       )}
     </div>
   );
@@ -114,11 +140,14 @@ function BacktestResultsView({
   results,
   cfg,
   tz,
+  readOnly,
 }: {
   run: NonNullable<Awaited<ReturnType<typeof getBacktestRun>>>;
   results: NonNullable<NonNullable<Awaited<ReturnType<typeof getBacktestRun>>>["results"]>;
   cfg: StoredConfig;
   tz: string;
+  /** No pencil is shown when read-only, so the empty-notes line mustn't point to it. */
+  readOnly: boolean;
 }) {
   const variant = results.variant as StoredMetrics | undefined;
   const baseline = (results.baseline ?? null) as StoredMetrics | null;
@@ -295,7 +324,9 @@ function BacktestResultsView({
               <p className="whitespace-pre-wrap text-sm">{run.notes}</p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No notes yet — use the pencil above to record what this test told you.
+                {readOnly
+                  ? "No notes."
+                  : "No notes yet — use the pencil above to record what this test told you."}
               </p>
             )}
           </CardContent>
@@ -314,6 +345,27 @@ function BacktestResultsView({
             </p>
           </CardHeader>
           <CardContent>
+            {/* Phone layout: one stacked card per excluded trade. */}
+            <ul className="divide-y divide-border sm:hidden">
+              {(results.exclusions ?? []).map((x) => (
+                <li key={x.tradeId} className="space-y-1 py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-medium tabular">{x.symbol}</span>
+                    <span className={`ms-auto tabular font-medium ${pnlColor(x.pnl)}`}>
+                      {formatCurrency(x.pnl, { sign: true })}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(new Date(x.entryTime), tz)}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    <span className="text-2xs uppercase tracking-wide">Broken rules: </span>
+                    {x.failedRules.join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -340,6 +392,7 @@ function BacktestResultsView({
                 ))}
               </TableBody>
             </Table>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -360,6 +413,31 @@ function BacktestResultsView({
               No trades matched this test.
             </p>
           ) : (
+            <>
+            {/* Phone layout: one stacked card per trade, every value labelled. */}
+            <ul className="divide-y divide-border sm:hidden">
+              {(results.trades ?? []).map((t) => (
+                <li key={t.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium tabular">{t.symbol}</span>
+                    <Badge variant={t.side === "long" ? "profit" : "loss"}>{t.side}</Badge>
+                    <span className={`ms-auto tabular font-medium ${pnlColor(t.pnl)}`}>
+                      {formatCurrency(t.pnl, { sign: true })}
+                    </span>
+                  </div>
+                  <p className="text-xs tabular text-muted-foreground">
+                    <span className="inline-block whitespace-nowrap">
+                      {formatDateTime(new Date(t.entryTime), tz)}
+                    </span>
+                    <span className="mx-1.5 text-muted-foreground/50">·</span>
+                    <span className="inline-block whitespace-nowrap">
+                      Qty {t.quantity} · {t.entryPrice} → {t.exitPrice ?? "—"}
+                    </span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -392,6 +470,8 @@ function BacktestResultsView({
                 ))}
               </TableBody>
             </Table>
+            </div>
+            </>
           )}
         </CardContent>
       </Card>

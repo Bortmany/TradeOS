@@ -136,32 +136,155 @@ export function annualSavings(plan: Plan): { amount: number; months: number } {
   return { amount, months: Math.round(amount / priceMonthly) };
 }
 
-// A user in an active trial gets Pro-level access so they experience the value.
-export function effectivePlan(plan: Plan, billingStatus: string): Plan {
-  if (billingStatus === "trialing") return plan === "free" ? "pro" : plan;
-  if (billingStatus === "active") return plan;
-  // past_due / canceled fall back to free
+/* ------------------------------------------------------------------------ */
+/* Trials and who gets which plan                                            */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The account fields every access decision reads. A signed-in SessionUser fits
+ * as-is. `trialEndsAt` is REQUIRED on purpose, so no caller can forget it and
+ * quietly hand out a trial that never ends. A free trial with no recorded end
+ * date counts as ENDED (every sign-up records one, so a missing date is never a
+ * reason to give Pro away).
+ */
+export interface BillingSubject {
+  plan: string;
+  billingStatus: string;
+  trialEndsAt: Date | string | null;
+}
+
+/**
+ * THE ONE TIME ZONE FOR TRIAL DATES: UTC. A trial runs to the END of the UTC
+ * calendar day its end date falls on — access stops at 00:00 UTC the next day —
+ * and every "days left" / "ended on" line counts and prints days in UTC too, so
+ * the countdown, the gate and the date shown can never disagree. (Using the
+ * trader's own saved zone would let anyone stretch a trial by changing it.)
+ */
+export const TRIAL_TIME_ZONE = "UTC";
+
+const DAY_MS = 86_400_000;
+
+function utcDayStart(at: Date): number {
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+}
+
+function toDate(value: Date | string | null | undefined): Date | null {
+  if (value === null || value === undefined) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function savedPlan(plan: string): Plan {
+  return plan in PLAN_DEFINITIONS ? (plan as Plan) : "free";
+}
+
+/** The moment trial access stops: 00:00 UTC on the day after the end date. */
+export function trialAccessEndsAt(trialEndsAt: Date): Date {
+  return new Date(utcDayStart(trialEndsAt) + DAY_MS);
+}
+
+/**
+ * Where a FREE account's trial stands. Only a free (Starter) account on
+ * "trialing" has a free trial: a paid Pro/Elite account whose payment provider
+ * says "trialing" is paying, so its trial dates change nothing ("none").
+ *  - active: Pro access; `daysLeft` 0 means the last day (UTC) is today.
+ *  - ended:  Starter access from now on; `endedOn` is the last trial day (null
+ *            when no end date was ever recorded).
+ */
+export type FreeTrialState =
+  | { kind: "none" }
+  | { kind: "active"; daysLeft: number; endsOn: Date }
+  | { kind: "ended"; endedOn: Date | null };
+
+export function freeTrialState(subject: BillingSubject, now: Date = new Date()): FreeTrialState {
+  if (subject.billingStatus !== "trialing" || savedPlan(subject.plan) !== "free") {
+    return { kind: "none" };
+  }
+  const endsOn = toDate(subject.trialEndsAt);
+  if (!endsOn) return { kind: "ended", endedOn: null };
+  if (now.getTime() >= trialAccessEndsAt(endsOn).getTime()) return { kind: "ended", endedOn: endsOn };
+  const daysLeft = Math.max(0, Math.round((utcDayStart(endsOn) - utcDayStart(now)) / DAY_MS));
+  return { kind: "active", daysLeft, endsOn };
+}
+
+/** "21 Nov 2026" — a trial date printed in the trial time zone (UTC). */
+export function formatTrialDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: TRIAL_TIME_ZONE,
+  }).format(date);
+}
+
+/**
+ * The last-day countdown with the exact moment access stops, in the trader's
+ * OWN time zone — e.g. "Trial ends today at 04:00" for a Muscat trader whose
+ * trial stops at 00:00 UTC. The moment itself is still the UTC rule above
+ * (trialAccessEndsAt); only how it is printed follows the trader's zone. When
+ * that moment falls on the trader's next calendar day (e.g. late evening in
+ * Muscat), it says "tomorrow" rather than claiming "today".
+ */
+export function trialEndsSoonLabel(endsOn: Date, timeZone: string, now: Date = new Date()): string {
+  const stop = trialAccessEndsAt(endsOn);
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const time = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(stop);
+  const today = day.format(now);
+  const tomorrow = day.format(new Date(now.getTime() + DAY_MS));
+  const stopDay = day.format(stop);
+  const when = stopDay === today ? "today" : stopDay === tomorrow ? "tomorrow" : formatTrialDate(stop);
+  return `Trial ends ${when} at ${time}`;
+}
+
+/**
+ * The plan whose features this account gets RIGHT NOW. The single place access
+ * is decided — every page, API route and limit goes through here.
+ *  - A free account in an unexpired trial gets Pro, so they experience the value.
+ *  - A free account whose trial has ended gets Starter. Nothing is deleted: what
+ *    they made on Pro stays (see the downgrade note in docs/CONTRACTS.md), only
+ *    new Pro-only actions are refused.
+ *  - A paid account that is active or "trialing" (a provider-side trial on a
+ *    paid plan) keeps its plan whatever the trial dates say.
+ *  - past_due / canceled fall back to Starter.
+ */
+export function effectivePlan(subject: BillingSubject, now: Date = new Date()): Plan {
+  const plan = savedPlan(subject.plan);
+  if (subject.billingStatus === "trialing") {
+    if (plan !== "free") return plan;
+    return freeTrialState(subject, now).kind === "active" ? "pro" : "free";
+  }
+  if (subject.billingStatus === "active") return plan;
   return "free";
 }
 
 export type FeatureKey = keyof PlanFeatures;
 
 export function hasFeature(
-  plan: Plan,
-  billingStatus: string,
-  feature: FeatureKey
+  subject: BillingSubject,
+  feature: FeatureKey,
+  now: Date = new Date()
 ): boolean {
-  const value = getFeatures(effectivePlan(plan, billingStatus))[feature];
+  const value = getFeatures(effectivePlan(subject, now))[feature];
   return typeof value === "boolean" ? value : value > 0;
 }
 
 export function withinLimit(
-  plan: Plan,
-  billingStatus: string,
+  subject: BillingSubject,
   feature: FeatureKey,
-  current: number
+  current: number,
+  now: Date = new Date()
 ): boolean {
-  const limit = getFeatures(effectivePlan(plan, billingStatus))[feature];
+  const limit = getFeatures(effectivePlan(subject, now))[feature];
   if (typeof limit === "boolean") return limit;
   return current < limit;
 }

@@ -66,7 +66,7 @@ export default async function DashboardPage({
 
   const activeAccount = account ? accounts.find((a) => a.id === account) : null;
   const m = data.metrics;
-  const ddTile = drawdownTile(m.maxDrawdown, m.maxDrawdownPct);
+  const ddTile = drawdownTile(m.maxDrawdown, m.maxDrawdownPct, data.drawdownBase);
 
   // "Before you trade" card. A failed load shows a line inside the card, never
   // breaks the dashboard; the checklist never feeds the score.
@@ -164,7 +164,7 @@ export default async function DashboardPage({
             )}
             <p className="text-2xs uppercase tracking-wide text-muted-foreground">
               {data.discipline.scored
-                ? `Out of 100 · ${m.tradeCount} trades graded`
+                ? `Out of 100 · ${m.tradeCount} ${m.tradeCount === 1 ? "trade" : "trades"} graded`
                 : `Not scored yet · ${m.tradeCount} ${m.tradeCount === 1 ? "trade" : "trades"} imported`}
             </p>
           </div>
@@ -213,7 +213,7 @@ export default async function DashboardPage({
           value={formatCurrency(m.netPnl, { sign: true })}
           valueClass={pnlColor(m.netPnl)}
           icon={TrendingUp}
-          hint={`${m.tradeCount} trades · ${formatCurrency(m.totalFees)} fees`}
+          hint={`${m.tradeCount} ${m.tradeCount === 1 ? "trade" : "trades"} · ${formatCurrency(m.totalFees)} fees`}
         />
         <Kpi
           label="Win Rate"

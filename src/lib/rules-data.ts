@@ -1,13 +1,21 @@
 // TradeOS — Rule Engine data-access layer.
 // Loads a user's rulebooks (active + inactive) with their rules, and joins in
-// pass/fail evaluation counts (grouped by ruleId + status) to derive per-rule,
-// per-book, and overall adherence. Also exposes `describeRuleConfig`, a pure
+// pass/fail counts per rule to derive per-rule, per-book, and overall
+// adherence (severity-weighted, via the shared `summarizeAdherence`). The counts come from grading the trader's trades live through the
+// one shared grader (`gradeTrades`, rulebook scope + screenshots) — the same
+// call the Dashboard makes — so the two pages always agree and the counts can
+// never lag behind an edit. Also exposes `describeRuleConfig`, a pure
 // helper that renders a rule's opaque JSON `config` blob into a compact,
 // human-readable summary for the UI.
 
 import "server-only";
 import { prisma } from "@/lib/db";
 import { coerceConfig } from "@/lib/rules/config";
+import { gradeTrades } from "@/lib/rules/grade";
+import { summarizeAdherence, allEvals } from "@/lib/rules/adherence";
+import type { EvalResult } from "@/lib/rules/engine";
+import { loadGradingInputs } from "@/lib/rules/grading-inputs";
+import { getTrades } from "@/lib/data";
 import { RULE_TYPES, type RuleType } from "@/lib/types";
 
 // --------------------------------------------------------------------------
@@ -36,6 +44,8 @@ export interface RuleBookWithStats {
   isActive: boolean;
   scope: string;
   scopeValue: string | null;
+  /** What the scope reads as on screen — an account's NAME, never its id. */
+  scopeLabel: string;
   rules: RuleWithStats[];
   passCount: number;
   failCount: number;
@@ -48,6 +58,27 @@ export interface RuleBooksResult {
   failCount: number;
   adherence: number; // overall, 0-100
   ruleCount: number;
+  /** The trader's own accounts (by name) — the Account scope pick-list. */
+  accounts: { id: string; name: string }[];
+  /** Strategy tags already on the trader's trades — the Strategy suggestions. */
+  strategies: string[];
+}
+
+/**
+ * How a rulebook's scope reads on screen. An account scope shows the account's
+ * name (or "account removed" once it no longer exists) — never the raw id.
+ */
+export function describeScope(
+  scope: string,
+  scopeValue: string | null,
+  accountNames: ReadonlyMap<string, string>
+): string {
+  if (scope === "strategy") return `Strategy: ${scopeValue || "none picked"}`;
+  if (scope === "account") {
+    if (!scopeValue) return "Account: none picked";
+    return `Account: ${accountNames.get(scopeValue) ?? "account removed"}`;
+  }
+  return "All trades";
 }
 
 // --------------------------------------------------------------------------
@@ -69,51 +100,55 @@ function isRuleType(t: string): t is RuleType {
   return (RULE_TYPES as readonly string[]).includes(t);
 }
 
-function adherencePct(pass: number, fail: number): number {
-  const total = pass + fail;
-  if (total === 0) return 100;
-  return Math.round((pass / total) * 100);
-}
 
 // --------------------------------------------------------------------------
 // getRuleBooksWithStats — the page's single data call.
 // --------------------------------------------------------------------------
 
 export async function getRuleBooksWithStats(userId: string): Promise<RuleBooksResult> {
-  const [books, grouped] = await Promise.all([
+  const [books, trades, grading, accounts, strategyRows] = await Promise.all([
     prisma.ruleBook.findMany({
       where: { userId },
       orderBy: { createdAt: "asc" },
       include: { rules: { orderBy: { order: "asc" } } },
     }),
-    prisma.ruleEvaluation.groupBy({
-      by: ["ruleId", "status"],
+    getTrades(userId),
+    loadGradingInputs(userId),
+    prisma.tradingAccount.findMany({
       where: { userId },
-      _count: { _all: true },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true },
+    }),
+    prisma.trade.groupBy({
+      by: ["strategyTag"],
+      where: { userId, strategyTag: { not: null } },
+      orderBy: { strategyTag: "asc" },
     }),
   ]);
+  const accountNames = new Map(accounts.map((a) => [a.id, a.name]));
 
-  // ruleId -> { pass, fail }
-  const counts = new Map<string, { pass: number; fail: number }>();
-  for (const g of grouped) {
-    const entry = counts.get(g.ruleId) ?? { pass: 0, fail: 0 };
-    if (g.status === "pass") entry.pass += g._count._all;
-    else if (g.status === "fail") entry.fail += g._count._all;
-    counts.set(g.ruleId, entry);
+  // ruleId -> its evaluations (inactive rules and rulebooks are not graded).
+  // Every adherence figure below comes from the one shared definition
+  // (`summarizeAdherence`, severity-weighted), the same one the Dashboard's
+  // discipline score uses, so the pages always show the same number.
+  const byRule = new Map<string, EvalResult[]>();
+  const evaluations = gradeTrades(trades, grading.books, grading.ctxByTradeId);
+  for (const e of allEvals(evaluations)) {
+    const list = byRule.get(e.ruleId) ?? [];
+    list.push(e);
+    byRule.set(e.ruleId, list);
   }
+  const overall = summarizeAdherence(allEvals(evaluations));
 
-  let totalPass = 0;
-  let totalFail = 0;
   let ruleCount = 0;
 
   const mapped: RuleBookWithStats[] = books.map((book) => {
-    let bookPass = 0;
-    let bookFail = 0;
+    const bookEvals: EvalResult[] = [];
 
     const rules: RuleWithStats[] = book.rules.map((r) => {
-      const c = counts.get(r.id) ?? { pass: 0, fail: 0 };
-      bookPass += c.pass;
-      bookFail += c.fail;
+      const evals = byRule.get(r.id) ?? [];
+      bookEvals.push(...evals);
+      const c = summarizeAdherence(evals);
       ruleCount += 1;
       const type = isRuleType(r.type) ? r.type : "time_window";
       return {
@@ -126,14 +161,13 @@ export async function getRuleBooksWithStats(userId: string): Promise<RuleBooksRe
         order: r.order,
         config: r.config,
         summary: describeRuleConfig(type, r.config),
-        passCount: c.pass,
-        failCount: c.fail,
-        adherence: adherencePct(c.pass, c.fail),
+        passCount: c.passCount,
+        failCount: c.failCount,
+        adherence: c.pct,
       };
     });
 
-    totalPass += bookPass;
-    totalFail += bookFail;
+    const b = summarizeAdherence(bookEvals);
 
     return {
       id: book.id,
@@ -142,19 +176,22 @@ export async function getRuleBooksWithStats(userId: string): Promise<RuleBooksRe
       isActive: book.isActive,
       scope: book.scope,
       scopeValue: book.scopeValue,
+      scopeLabel: describeScope(book.scope, book.scopeValue, accountNames),
       rules,
-      passCount: bookPass,
-      failCount: bookFail,
-      adherence: adherencePct(bookPass, bookFail),
+      passCount: b.passCount,
+      failCount: b.failCount,
+      adherence: b.pct,
     };
   });
 
   return {
     books: mapped,
-    passCount: totalPass,
-    failCount: totalFail,
-    adherence: adherencePct(totalPass, totalFail),
+    passCount: overall.passCount,
+    failCount: overall.failCount,
+    adherence: overall.pct,
     ruleCount,
+    accounts,
+    strategies: strategyRows.map((r) => r.strategyTag).filter((t): t is string => !!t),
   };
 }
 
@@ -177,6 +214,11 @@ function money(n: unknown): string {
   return `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
+/** "1 contract" / "3 contracts" — a count word that agrees with its number. */
+function countOf(n: unknown, word: string): string {
+  return `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
+}
+
 export function describeRuleConfig(type: RuleType, configJson: string): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const c = coerceConfig(configJson) as any;
@@ -194,14 +236,14 @@ export function describeRuleConfig(type: RuleType, configJson: string): string {
         return parts.length ? parts.join(" · ") : "Risk limit";
       }
       case "max_trades":
-        return c.maxPerDay != null ? `Max ${c.maxPerDay} trades/day` : "Max trades/day";
+        return c.maxPerDay != null ? `Max ${countOf(c.maxPerDay, "trade")}/day` : "Max trades/day";
       case "max_contracts":
-        return c.maxContracts != null ? `Max ${c.maxContracts} contracts` : "Max contracts";
+        return c.maxContracts != null ? `Max ${countOf(c.maxContracts, "contract")}` : "Max contracts";
       case "max_daily_loss":
         return c.maxDailyLoss != null ? `Max daily loss ${money(c.maxDailyLoss)}` : "Max daily loss";
       case "behavioral": {
         if (c.kind === "overtrading") {
-          return `Max ${c.threshold ?? 3} trades within ${c.windowMinutes ?? 15}m`;
+          return `Max ${countOf(c.threshold ?? 3, "trade")} within ${c.windowMinutes ?? 15}m`;
         }
         return `No revenge trade within ${c.withinMinutes ?? 5}m`;
       }

@@ -1,7 +1,7 @@
 // TradeOS — deterministic seed script (Package D).
 // Run with: `tsx prisma/seed.ts`.
 //
-// Standalone: talks to Prisma directly (no `@/lib/*` imports) except an optional
+// Standalone: talks to Prisma directly (no `@/lib/*` imports) except the
 // dynamic import of the compliance recompute module at the very end.
 // Idempotent: the demo user is deleted (cascading away its data) and recreated
 // from scratch on every run. All generated values derive from a fixed-seed
@@ -11,6 +11,7 @@
 import { PrismaClient, Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import type { Candle, ReplayConfig, Side, SimConfig, TradeRecord, TradeSource } from "../src/lib/types";
+import { allowServerOnlyImports } from "../scripts/server-only-shim";
 
 const prisma = new PrismaClient();
 
@@ -642,13 +643,15 @@ async function main(): Promise<void> {
     console.warn("backtest examples skipped:", (e as Error).message);
   }
 
-  // --- Compliance recompute (module may not exist yet) ------------------
-  try {
-    const { recomputeUserCompliance } = await import("../src/lib/rules/recompute");
-    await recomputeUserCompliance(user.id);
-  } catch (e) {
-    console.warn("recompute skipped:", (e as Error).message);
-  }
+  // --- Compliance recompute ---------------------------------------------
+  // Writes the saved rule checks the Rule Engine page reads. The recompute
+  // module pulls in server modules guarded by `import "server-only"`, which a
+  // plain tsx script can't load — that used to fail here silently, leaving the
+  // demo desk "Not scored yet". The shim lets this server-side script load them.
+  allowServerOnlyImports();
+  const { recomputeUserCompliance } = await import("../src/lib/rules/recompute");
+  await recomputeUserCompliance(user.id);
+  const savedChecks = await prisma.ruleEvaluation.count({ where: { userId: user.id } });
 
   // --- Summary ----------------------------------------------------------
   const wins = trades.filter((t) => t.isWin).length;
@@ -657,7 +660,7 @@ async function main(): Promise<void> {
   console.log(`  user:      ${user.email} (${user.id})`);
   console.log(`  accounts:  3 (${[topstep.name, apex.name, ibkr.name].join(", ")})`);
   console.log(`  trades:    ${trades.length} (${winRate}% net win rate)`);
-  console.log(`  rulebooks: 2 (${intraday.name}, ${setupQuality.name}) / 6 rules`);
+  console.log(`  rulebooks: 2 (${intraday.name}, ${setupQuality.name}) / 6 rules, ${savedChecks} saved rule checks`);
   const openAlerts = await prisma.alert.count({ where: { userId: user.id, status: "open" } });
   console.log(`  prop:      1 (Topstep 50K, funded)`);
   console.log(`  alerts:    ${openAlerts} open (generated from the trades, none hand-planted)`);

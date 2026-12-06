@@ -17,11 +17,28 @@ const ORDER: Plan[] = ["free", "pro", "elite"];
 export function PlanCards({
   currentPlan,
   trialPlan,
+  trialEnded = false,
+  paying = false,
+  lapsedPlan,
+  lapsedCanceled = false,
   annualAvailable = false,
 }: {
   currentPlan: Plan;
   /** The plan the free trial is giving access to (when higher than currentPlan). */
   trialPlan?: Plan;
+  /** This account's free trial is over, so offering "a free trial" again would mislead. */
+  trialEnded?: boolean;
+  /** A paying Pro / Elite account: no "free trial" offer, it would mislead. */
+  paying?: boolean;
+  /**
+   * A paid plan saved on the account that is no longer in force (cancelled or
+   * payment overdue). The account only has Starter access — the same access
+   * rule (effectivePlan) the rest of the app uses — so Starter is shown as
+   * current and this card says the plan has ended. Display only.
+   */
+  lapsedPlan?: Plan;
+  /** The lapsed plan was cancelled (rather than a payment being overdue). */
+  lapsedCanceled?: boolean;
   annualAvailable?: boolean;
 }) {
   const [busy, setBusy] = React.useState<Plan | null>(null);
@@ -82,10 +99,26 @@ export function PlanCards({
       )}
 
       {/* Trial terms up front — the category's #1 trust complaint is hiding them. */}
-      <p className="text-center text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{TRIAL_DAYS}-day free trial</span>{" "}
-        · no card required · cancel anytime
-      </p>
+      {lapsedPlan ? (
+        <p className="text-center text-sm text-muted-foreground">
+          {lapsedCanceled
+            ? `Your ${PLAN_DEFINITIONS[lapsedPlan].name} plan has ended · upgrade any time · cancel anytime`
+            : `Your ${PLAN_DEFINITIONS[lapsedPlan].name} plan isn't active right now · upgrade any time · cancel anytime`}
+        </p>
+      ) : paying ? (
+        <p className="text-center text-sm text-muted-foreground">
+          Change plan any time · cancel anytime
+        </p>
+      ) : trialEnded ? (
+        <p className="text-center text-sm text-muted-foreground">
+          Your free trial has been used · upgrade any time · cancel anytime
+        </p>
+      ) : (
+        <p className="text-center text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{TRIAL_DAYS}-day free trial</span>{" "}
+          · no card required · cancel anytime
+        </p>
+      )}
 
       {/* Monthly / yearly switch. Only shown when yearly is actually on sale —
           otherwise the page looks and behaves exactly as it always has. */}
@@ -109,7 +142,9 @@ export function PlanCards({
       <div className="grid grid-cols-1 gap-4 pt-2 lg:grid-cols-3">
         {ORDER.map((id) => {
           const plan = PLAN_DEFINITIONS[id];
-          const isCurrent = id === currentPlan;
+          // A lapsed paid plan only gives Starter access, so Starter is current.
+          const isCurrent = id === (lapsedPlan ? "free" : currentPlan);
+          const isLapsed = id === lapsedPlan;
           // A plan is shown yearly only if it has a yearly price at all — the
           // free tier keeps showing $0/mo whichever tab is selected.
           const showAnnual = billingInterval === "annual" && plan.priceAnnual > 0;
@@ -133,6 +168,9 @@ export function PlanCards({
                   {plan.name}
                   {isCurrent && <Badge variant="profit">{trialPlan ? "Saved plan" : "Current"}</Badge>}
                   {trialPlan === id && <Badge variant="info">Trial access</Badge>}
+                  {isLapsed && (
+                    <Badge variant="secondary">{lapsedCanceled ? "Ended" : "Not active"}</Badge>
+                  )}
                 </CardTitle>
                 <p className="text-sm text-muted-foreground">{plan.tagline}</p>
                 <p className="pt-1">
@@ -175,6 +213,17 @@ export function PlanCards({
                         {managing ? "Opening…" : "Manage subscription"}
                       </Button>
                     )
+                  ) : isLapsed && !lapsedCanceled ? (
+                    // Payment overdue: fixing it happens in the subscription
+                    // portal, exactly as before.
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      disabled={managing}
+                      onClick={onManage}
+                    >
+                      {managing ? "Opening…" : "Manage subscription"}
+                    </Button>
                   ) : (
                     <Button
                       variant={plan.highlighted ? "default" : "secondary"}
@@ -184,9 +233,11 @@ export function PlanCards({
                     >
                       {busy === id
                         ? "Starting…"
-                        : plan.priceMonthly === 0
-                          ? "Downgrade"
-                          : "Upgrade"}
+                        : isLapsed
+                          ? "Resubscribe"
+                          : plan.priceMonthly === 0
+                            ? "Downgrade"
+                            : "Upgrade"}
                     </Button>
                   )}
                 </div>

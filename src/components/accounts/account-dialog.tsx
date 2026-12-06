@@ -59,11 +59,15 @@ export function AccountDialog({
   const [startingBalance, setStartingBalance] = React.useState("0");
   const [color, setColor] = React.useState(COLORS[0]);
   const [error, setError] = React.useState<string | null>(null);
+  // Which box the server's message is about ("startingBalance", "name"), so it
+  // shows beside that box instead of as a vague note at the bottom.
+  const [errorField, setErrorField] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setSubmitting(true);
     try {
       const res = await fetch("/api/accounts", {
@@ -73,13 +77,21 @@ export function AccountDialog({
           name,
           broker,
           kind,
-          startingBalance: Number(startingBalance) || 0,
+          // A box the browser can't read as a number sends the raw text, so the
+          // server answers "Starting balance must be a number." beside it.
+          startingBalance:
+            startingBalance.trim() === ""
+              ? 0
+              : Number.isFinite(Number(startingBalance))
+                ? Number(startingBalance)
+                : startingBalance,
           color,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setError(json.error ?? "Could not create account.");
+        setErrorField(json.field === "name" || json.field === "startingBalance" ? json.field : null);
         return;
       }
       setOpen(false);
@@ -110,17 +122,30 @@ export function AccountDialog({
           <DialogDescription>{limitLabel}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        {/* noValidate: the app shows its own message beside the box (from the
+            server's check) instead of the browser's unnamed bubble. */}
+        <form onSubmit={onSubmit} noValidate className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="acct-name">Account name</Label>
             <Input
               id="acct-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (errorField === "name") setErrorField(null);
+              }}
               placeholder="e.g. Topstep 50K Eval"
               required
               maxLength={80}
+              aria-invalid={errorField === "name" || undefined}
+              aria-describedby={errorField === "name" ? "acct-error" : undefined}
+              className={errorField === "name" ? "border-loss" : undefined}
             />
+            {error && errorField === "name" && (
+              <p id="acct-error" role="alert" className="text-xs text-loss">
+                {error}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -164,9 +189,20 @@ export function AccountDialog({
               type="number"
               inputMode="decimal"
               value={startingBalance}
-              onChange={(e) => setStartingBalance(e.target.value)}
+              onChange={(e) => {
+                setStartingBalance(e.target.value);
+                if (errorField === "startingBalance") setErrorField(null);
+              }}
               placeholder="50000"
+              aria-invalid={errorField === "startingBalance" || undefined}
+              aria-describedby={errorField === "startingBalance" ? "acct-error" : undefined}
+              className={errorField === "startingBalance" ? "border-loss" : undefined}
             />
+            {error && errorField === "startingBalance" && (
+              <p id="acct-error" role="alert" className="text-xs text-loss">
+                {error}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -193,7 +229,7 @@ export function AccountDialog({
             </TooltipProvider>
           </div>
 
-          {error && (
+          {error && !errorField && (
             <p className="rounded-md border border-loss/30 bg-loss-muted px-3 py-2 text-sm text-loss">
               {error}
             </p>

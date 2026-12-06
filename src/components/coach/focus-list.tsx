@@ -12,7 +12,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SampleBadge } from "./coach-note";
 import { DEMO_LINE, setFocusStatus } from "./use-coaching";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
+import { useTimeZone } from "@/components/time-zone-provider";
 
 const SOURCE: Record<string, string> = {
   suggestions: "From a suggestion",
@@ -22,15 +23,15 @@ const SOURCE: Record<string, string> = {
   weekly: "From a weekly review",
 };
 
-function shortDate(iso: string | null): string {
+// The trader's Settings zone, never the browser's own clock.
+function shortDate(iso: string | null, timeZone: string): string {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? ""
-    : d.toLocaleDateString("en-US", { day: "numeric", month: "short" });
+  return Number.isNaN(d.getTime()) ? "" : formatDate(d, timeZone, "short");
 }
 
 export function FocusList({ initial, demo }: { initial: FocusDTO[]; demo: boolean }) {
+  const timeZone = useTimeZone();
   const [open, setOpen] = React.useState<FocusDTO[]>(initial);
   const [done, setDone] = React.useState<FocusDTO[] | null>(null);
   const [doneOpen, setDoneOpen] = React.useState(false);
@@ -120,7 +121,7 @@ export function FocusList({ initial, demo }: { initial: FocusDTO[]; demo: boolea
               >
                 <p className="text-sm">{item.text}</p>
                 <p className="text-2xs text-muted-foreground">
-                  {SOURCE[item.noteKind] ?? "From your coach"} · {shortDate(item.createdAt)}
+                  {SOURCE[item.noteKind] ?? "From your coach"} · {shortDate(item.createdAt, timeZone)}
                 </p>
                 <div className="flex flex-wrap gap-2 print:hidden">
                   <Button
@@ -207,7 +208,7 @@ export function FocusList({ initial, demo }: { initial: FocusDTO[]; demo: boolea
                   >
                     <div className="min-w-0">
                       <p className="text-sm">{item.text}</p>
-                      <p className="text-2xs">Done {shortDate(item.doneAt)}</p>
+                      <p className="text-2xs">Done {shortDate(item.doneAt, timeZone)}</p>
                     </div>
                     <Button
                       type="button"
