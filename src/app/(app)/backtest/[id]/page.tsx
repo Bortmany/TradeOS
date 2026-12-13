@@ -37,7 +37,7 @@ import { SimulatedDisclaimer } from "@/components/backtest/simulated-disclaimer"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Stat } from "@/components/ui/stat";
+import { Stat, STAT_GRID } from "@/components/ui/stat";
 import {
   Table,
   TableBody,
@@ -180,12 +180,11 @@ function BacktestResultsView({
         </Card>
       )}
 
-      {/* Headline metrics. Columns follow the card's real width (two on a
-          phone, up to six on a wide screen) so money figures stay on one line. */}
+      {/* Headline metrics. Columns follow the card's real width so money
+          figures stay on one line. */}
       <Card>
-        <CardContent className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-6 p-6">
+        <CardContent className={`${STAT_GRID} p-6`}>
           <Stat
-            nowrap
             label="Net P&L"
             value={
               <span className={pnlColor(variant?.netPnl ?? 0)}>
@@ -199,7 +198,6 @@ function BacktestResultsView({
             }
           />
           <Stat
-            nowrap
             label="Win rate"
             value={winRate !== null ? formatPercent(winRate) : "—"}
             delta={
@@ -209,7 +207,6 @@ function BacktestResultsView({
             }
           />
           <Stat
-            nowrap
             label="Trades"
             value={results.tradeCountTotal ?? 0}
             delta={
@@ -217,19 +214,16 @@ function BacktestResultsView({
             }
           />
           <Stat
-            nowrap
             label="Profit factor"
             value={profitFactorText(variant ?? null)}
             delta={isReplay && baseline ? `actual: ${profitFactorText(baseline)}` : undefined}
           />
           <Stat
-            nowrap
             label="Expectancy"
             value={formatCurrency(variant?.expectancy ?? 0, { sign: true })}
             hint="avg $ per trade"
           />
           <Stat
-            nowrap
             label="Max drawdown"
             value={
               <span className={(variant?.maxDrawdown ?? 0) > 0 ? "text-loss" : ""}>

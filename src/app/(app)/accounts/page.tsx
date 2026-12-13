@@ -88,9 +88,9 @@ export default async function AccountsPage() {
       ) : (
         <>
           {/* Summary strip — computed from the stats already fetched */}
-          {/* Cards sit three-up only where each has room for its figure; on a
-              narrow column they wrap onto more rows instead of cutting it off. */}
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
+          {/* Cards sit three-up only where each has room for a six-figure
+              amount on one line; on a narrow column they wrap onto more rows. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-3">
             <SummaryStat
               label="Combined Net P&L"
               value={formatCurrency(totalPnl, { sign: true })}
@@ -231,7 +231,7 @@ function SummaryStat({
           </p>
           <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
-        <p className={cn("mt-2 break-words text-xl font-semibold tabular sm:text-2xl", valueClass)}>
+        <p className={cn("mt-2 whitespace-nowrap text-xl font-semibold tabular sm:text-2xl", valueClass)}>
           {value}
         </p>
       </CardContent>

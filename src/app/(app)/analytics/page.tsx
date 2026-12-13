@@ -10,7 +10,7 @@ import { DrawdownChart } from "@/components/charts/drawdown-chart";
 import { drawdownCaption } from "@/lib/analytics/drawdown-display";
 import { PnlCalendar } from "@/components/charts/pnl-calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Stat } from "@/components/ui/stat";
+import { Stat, STAT_GRID } from "@/components/ui/stat";
 import {
   Table,
   TableBody,
@@ -94,7 +94,7 @@ export default async function AnalyticsPage({
           </p>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <div className={STAT_GRID}>
             <Stat
               label="Expectancy"
               value={formatCurrency(m.expectancy, { sign: true })}
