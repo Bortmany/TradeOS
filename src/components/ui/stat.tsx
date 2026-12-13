@@ -7,6 +7,9 @@ export interface StatProps extends React.HTMLAttributes<HTMLDivElement> {
   delta?: React.ReactNode;
   hint?: string;
   accent?: "profit" | "loss" | "neutral";
+  /** Keep the value on one line (money figures). The surrounding grid must
+   *  leave room for it — e.g. an auto-fit grid with a minimum column width. */
+  nowrap?: boolean;
 }
 
 const accentMap: Record<NonNullable<StatProps["accent"]>, string> = {
@@ -17,7 +20,7 @@ const accentMap: Record<NonNullable<StatProps["accent"]>, string> = {
 
 const Stat = React.forwardRef<HTMLDivElement, StatProps>(
   (
-    { label, value, delta, hint, accent = "neutral", className, ...props },
+    { label, value, delta, hint, accent = "neutral", nowrap, className, ...props },
     ref
   ) => (
     <div ref={ref} className={cn("flex min-w-0 flex-col gap-1", className)} {...props}>
@@ -28,6 +31,7 @@ const Stat = React.forwardRef<HTMLDivElement, StatProps>(
         className={cn(
           // One size down on phones so money figures fit a two-up grid.
           "break-words tabular text-lg font-semibold leading-tight sm:text-2xl",
+          nowrap && "whitespace-nowrap",
           accentMap[accent]
         )}
       >

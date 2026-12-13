@@ -258,9 +258,11 @@ function RecordedTests({
             and both actions in reach (the table needs ~574px). */}
         <ul className="divide-y divide-border sm:hidden">
           {runs.map((run) => (
-            <li key={run.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
+            <li key={run.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+              {/* Name + actions share the top line; the figures get the card's
+                  full width below so money amounts never get squeezed. */}
+              <div className="flex items-start gap-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <Link
                     href={`/backtest/${run.id}`}
                     className="break-words font-medium hover:text-primary hover:underline"
@@ -272,23 +274,23 @@ function RecordedTests({
                   </Badge>
                   {run.status === "failed" && <Badge variant="loss">Failed</Badge>}
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                  <PhoneStat label="Trades" value={String(run.tradeCount ?? "—")} />
-                  <PhoneStat
-                    label="Win rate"
-                    value={run.winRate !== null ? formatPercent(run.winRate) : "—"}
-                  />
-                  <PhoneStat
-                    label="Net P&L"
-                    value={run.netPnl !== null ? formatCurrency(run.netPnl, { sign: true }) : "—"}
-                    valueClass={run.netPnl !== null ? pnlColor(run.netPnl) : undefined}
-                  />
-                  <PhoneStat label="Created" value={formatDate(run.createdAt, tz)} muted />
-                </dl>
+                <div className="shrink-0">
+                  <RunRowActions id={run.id} name={run.name} notes={run.notes} canEdit={canEdit} />
+                </div>
               </div>
-              <div className="shrink-0">
-                <RunRowActions id={run.id} name={run.name} notes={run.notes} canEdit={canEdit} />
-              </div>
+              <dl className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-x-4 gap-y-2 text-sm">
+                <PhoneStat label="Trades" value={String(run.tradeCount ?? "—")} />
+                <PhoneStat
+                  label="Win rate"
+                  value={run.winRate !== null ? formatPercent(run.winRate) : "—"}
+                />
+                <PhoneStat
+                  label="Net P&L"
+                  value={run.netPnl !== null ? formatCurrency(run.netPnl, { sign: true }) : "—"}
+                  valueClass={`whitespace-nowrap ${run.netPnl !== null ? pnlColor(run.netPnl) : ""}`}
+                />
+                <PhoneStat label="Created" value={formatDate(run.createdAt, tz)} muted />
+              </dl>
             </li>
           ))}
         </ul>

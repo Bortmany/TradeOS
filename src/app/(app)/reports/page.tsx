@@ -102,7 +102,7 @@ export default async function ReportsPage({
         title="Reports"
         description="Print-ready performance & compliance summaries."
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="secondary" className="gap-1.5 print:hidden">
             <Link href="/reports/review">
               <NotebookPen className="h-4 w-4" />
@@ -220,26 +220,31 @@ function ReportBody({
           </Badge>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+          {/* Columns follow the card's real width (two on a phone, two to four
+              beside the sidebar) so money figures stay on one line. */}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
             <Stat
+              nowrap
               label="Net P&L"
               value={formatCurrency(m.netPnl, { sign: true })}
               accent={m.netPnl >= 0 ? "profit" : "loss"}
             />
-            <Stat label="Win Rate" value={formatPercent(m.winRate)} hint={`${m.winCount}W / ${m.lossCount}L`} />
+            <Stat nowrap label="Win Rate" value={formatPercent(m.winRate)} hint={`${m.winCount}W / ${m.lossCount}L`} />
             <Stat
+              nowrap
               label="Profit Factor"
               value={isFinite(m.profitFactor) ? m.profitFactor.toFixed(2) : "∞"}
             />
             <Stat
+              nowrap
               label="Expectancy"
               value={formatCurrency(m.expectancy, { sign: true })}
               accent={m.expectancy >= 0 ? "profit" : "loss"}
             />
-            <Stat label="Avg Win" value={formatCurrency(m.avgWin)} accent="profit" />
-            <Stat label="Avg Loss" value={formatCurrency(m.avgLoss)} accent="loss" />
-            <Stat label="Largest Win" value={formatCurrency(m.largestWin)} accent="profit" />
-            <Stat label="Total Fees" value={formatCurrency(m.totalFees)} />
+            <Stat nowrap label="Avg Win" value={formatCurrency(m.avgWin)} accent="profit" />
+            <Stat nowrap label="Avg Loss" value={formatCurrency(m.avgLoss)} accent="loss" />
+            <Stat nowrap label="Largest Win" value={formatCurrency(m.largestWin)} accent="profit" />
+            <Stat nowrap label="Total Fees" value={formatCurrency(m.totalFees)} />
           </div>
         </CardContent>
       </Card>

@@ -66,7 +66,7 @@ export default function PrivacyPage() {
           <li>
             <strong>Broker connection (optional)</strong> — if you link a TopstepX account:
             your broker username and API key. The key is encrypted at rest with
-            AES-256-GCM, is never shown again, never appears in logs or exports, and is
+            <span className="whitespace-nowrap">AES-256-GCM</span>, is never shown again, never appears in logs or exports, and is
             used only for <em>read-only</em> requests that fetch your fills, your open
             positions and your account balance. TradeOS never places, changes, or cancels
             orders. With &quot;Near-live updates&quot; on (the default, and you can switch it
@@ -238,7 +238,7 @@ export default function PrivacyPage() {
       <Section title="Security">
         <p>
           Passwords are hashed with bcrypt; broker API keys are encrypted at rest with
-          AES-256-GCM; sessions use signed, httpOnly cookies; every request to your data
+          <span className="whitespace-nowrap">AES-256-GCM</span>; sessions use signed, httpOnly cookies; every request to your data
           is checked against your session; and server logs automatically redact anything
           that looks like a credential. No system is perfectly secure, but the design
           keeps your most sensitive data unreadable even in stored form.
