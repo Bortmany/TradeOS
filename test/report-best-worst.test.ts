@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from "vitest";
 import { pickBestWorst, bestWorstEmptyText, BEST_WORST_LIMIT } from "@/lib/reports";
+import { computeMetrics } from "@/lib/analytics";
 import type { TradeRecord } from "@/lib/types";
 
 let seq = 0;
@@ -103,5 +104,17 @@ describe("Best / Worst trade lists", () => {
     expect(worst).toEqual([]);
     expect(bestWorstEmptyText("best", trades.length)).toBe("No winning trades in this period.");
     expect(bestWorstEmptyText("worst", trades.length)).toBe("No losing trades. 🎯");
+  });
+
+  it("only open trades: both lists say there were no closed trades, using the page's own count", () => {
+    const trades = [trade(250, { open: true }), trade(-80, { open: true })];
+    const { best, worst } = pickBestWorst(trades);
+    expect(best).toEqual([]);
+    expect(worst).toEqual([]);
+    // The Reports page passes report.metrics.tradeCount — the closed-trade count.
+    const closedCount = computeMetrics(trades).tradeCount;
+    expect(closedCount).toBe(0);
+    expect(bestWorstEmptyText("best", closedCount)).toBe("No closed trades in this period.");
+    expect(bestWorstEmptyText("worst", closedCount)).toBe("No closed trades in this period.");
   });
 });
