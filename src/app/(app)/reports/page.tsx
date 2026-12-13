@@ -10,6 +10,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import {
   buildReport,
+  bestWorstEmptyText,
   resolveReportAnchor,
   type ReportPeriod,
   type ReportData,
@@ -364,8 +365,18 @@ function ReportBody({
 
       {/* Best / worst trades */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <TradeList title="Best Trades" trades={report.best} tone="profit" tz={tz} />
-        <TradeList title="Worst Trades" trades={report.worst} tone="loss" tz={tz} />
+        <TradeList
+          title="Best Trades"
+          trades={report.best}
+          emptyText={bestWorstEmptyText("best", report.metrics.tradeCount)}
+          tz={tz}
+        />
+        <TradeList
+          title="Worst Trades"
+          trades={report.worst}
+          emptyText={bestWorstEmptyText("worst", report.metrics.tradeCount)}
+          tz={tz}
+        />
       </div>
 
       {/* Daily breakdown */}
@@ -414,12 +425,12 @@ function ReportBody({
 function TradeList({
   title,
   trades,
-  tone,
+  emptyText,
   tz,
 }: {
   title: string;
   trades: TradeRecord[];
-  tone: "profit" | "loss";
+  emptyText: string;
   tz: string;
 }) {
   return (
@@ -430,7 +441,7 @@ function TradeList({
       <CardContent className="space-y-2">
         {trades.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            {tone === "loss" ? "No losing trades. 🎯" : "No trades yet."}
+            {emptyText}
           </p>
         ) : (
           trades.map((t) => (

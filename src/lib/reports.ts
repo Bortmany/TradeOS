@@ -183,6 +183,38 @@ export async function buildWeekReport(
   return { ...summarizeTrades("week", from, to, tradesInWeek(loaded, weekKey), grading), startKey: weekKey, endKey };
 }
 
+/** How many trades each of the Best / Worst lists shows at most. */
+export const BEST_WORST_LIMIT = 5;
+
+/**
+ * Picks the report's Best and Worst trade lists from a set of trades.
+ * Only closed trades count. Best = winning trades only (profit above zero),
+ * biggest profit first; Worst = losing trades only (profit below zero),
+ * biggest loss first. A break-even trade is in neither list. Each list holds
+ * at most BEST_WORST_LIMIT trades. Pure — no database — so it can be tested.
+ */
+export function pickBestWorst(trades: TradeRecord[]): { best: TradeRecord[]; worst: TradeRecord[] } {
+  const closed = trades.filter((t) => t.exitTime !== null);
+  const best = closed
+    .filter((t) => t.pnl > 0)
+    .sort((a, b) => b.pnl - a.pnl)
+    .slice(0, BEST_WORST_LIMIT);
+  const worst = closed
+    .filter((t) => t.pnl < 0)
+    .sort((a, b) => a.pnl - b.pnl)
+    .slice(0, BEST_WORST_LIMIT);
+  return { best, worst };
+}
+
+/**
+ * The honest line an empty Best / Worst list shows. `closedCount` is the
+ * number of closed trades in the period (`report.metrics.tradeCount`).
+ */
+export function bestWorstEmptyText(list: "best" | "worst", closedCount: number): string {
+  if (closedCount === 0) return "No closed trades in this period.";
+  return list === "best" ? "No winning trades in this period." : "No losing trades. 🎯";
+}
+
 /** Aggregates an already-filtered set of trades into the report payload. */
 function summarizeTrades(
   period: ReportPeriod,
@@ -193,10 +225,8 @@ function summarizeTrades(
 ): Omit<ReportData, "startKey" | "endKey"> {
   const closed = trades.filter((t) => t.exitTime !== null);
 
-  // Best / worst by realized P&L (closed only).
-  const bySignedPnl = closed.slice().sort((a, b) => b.pnl - a.pnl);
-  const best = bySignedPnl.slice(0, 5);
-  const worst = bySignedPnl.slice(-5).reverse().filter((t) => t.pnl < 0);
+  // Best (winners only) / worst (losers only) by realized P&L.
+  const { best, worst } = pickBestWorst(closed);
 
   // Compliance — the window graded by the one shared grader (rulebook scope +
   // screenshots), so it matches the Dashboard and Rule Engine. The window is
