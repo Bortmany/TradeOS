@@ -222,7 +222,7 @@ function ReportBody({
         <CardContent>
           {/* Columns follow the card's real width (two on a phone, two to four
               beside the sidebar) so money figures stay on one line. */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-x-6 gap-y-5">
             <Stat
               nowrap
               label="Net P&L"

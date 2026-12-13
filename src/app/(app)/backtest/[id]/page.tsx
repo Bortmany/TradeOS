@@ -183,7 +183,7 @@ function BacktestResultsView({
       {/* Headline metrics. Columns follow the card's real width (two on a
           phone, up to six on a wide screen) so money figures stay on one line. */}
       <Card>
-        <CardContent className="grid grid-cols-2 gap-6 p-6 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        <CardContent className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-6 p-6">
           <Stat
             nowrap
             label="Net P&L"
