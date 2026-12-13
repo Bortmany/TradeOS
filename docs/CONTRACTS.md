@@ -55,6 +55,12 @@ Journal paging and report windows (read-only, per user):
   trade is in the window when `etDayKey(entryTime)` is. `resolveReportAnchor`
   turns `?date=` into the anchor (future/malformed → today ET; none → the
   latest ET day with trades via `getLatestTradeDayKey`). Report maths unchanged.
+- The report's `best` / `worst` lists come from `pickBestWorst(trades)` in
+  `reports.ts`: closed trades only; `best` = winners only (`pnl > 0`), biggest
+  first; `worst` = losers only (`pnl < 0`), biggest loss first; break-even in
+  neither; each capped at 5. An empty list's text comes from
+  `bestWorstEmptyText` ("No closed trades in this period." when the period has
+  no closed trades). Tested by `test/report-best-worst.test.ts`.
 
 ---
 

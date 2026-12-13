@@ -10,6 +10,7 @@ import {
 import { getCurrentUser } from "@/lib/auth";
 import {
   buildReport,
+  bestWorstEmptyText,
   resolveReportAnchor,
   type ReportPeriod,
   type ReportData,
@@ -364,8 +365,18 @@ function ReportBody({
 
       {/* Best / worst trades */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <TradeList title="Best Trades" trades={report.best} tone="profit" tz={tz} />
-        <TradeList title="Worst Trades" trades={report.worst} tone="loss" tz={tz} />
+        <TradeList
+          title="Best Trades"
+          trades={report.best}
+          emptyText={bestWorstEmptyText("best", report.metrics.tradeCount)}
+          tz={tz}
+        />
+        <TradeList
+          title="Worst Trades"
+          trades={report.worst}
+          emptyText={bestWorstEmptyText("worst", report.metrics.tradeCount)}
+          tz={tz}
+        />
       </div>
 
       {/* Daily breakdown */}
@@ -414,12 +425,12 @@ function ReportBody({
 function TradeList({
   title,
   trades,
-  tone,
+  emptyText,
   tz,
 }: {
   title: string;
   trades: TradeRecord[];
-  tone: "profit" | "loss";
+  emptyText: string;
   tz: string;
 }) {
   return (
@@ -430,27 +441,30 @@ function TradeList({
       <CardContent className="space-y-2">
         {trades.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            {tone === "loss" ? "No losing trades. 🎯" : "No trades yet."}
+            {emptyText}
           </p>
         ) : (
           trades.map((t) => (
+            // When the row is too narrow for the trade details and a big amount
+            // side by side, the amount drops to its own line (still on one
+            // line, kept to the right) instead of the time being cut off.
             <div
               key={t.id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-raised px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-raised px-3 py-2"
             >
-              <div className="min-w-0">
+              <div className="min-w-[9rem] flex-1">
                 <p className="break-words text-sm font-medium">
                   {t.symbol}{" "}
                   <span className="text-2xs uppercase tracking-wide text-muted-foreground">
                     {t.side}
                   </span>
                 </p>
-                <p className="truncate text-2xs text-muted-foreground">
+                <p className="break-words text-2xs text-muted-foreground">
                   {formatDateTime(t.entryTime, tz)}
                   {t.strategyTag ? ` · ${t.strategyTag}` : ""}
                 </p>
               </div>
-              <span className={`shrink-0 font-semibold tabular ${pnlColor(t.pnl)}`}>
+              <span className={`ms-auto shrink-0 whitespace-nowrap font-semibold tabular ${pnlColor(t.pnl)}`}>
                 {formatCurrency(t.pnl, { sign: true })}
               </span>
             </div>

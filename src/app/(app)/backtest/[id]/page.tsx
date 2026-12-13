@@ -37,7 +37,7 @@ import { SimulatedDisclaimer } from "@/components/backtest/simulated-disclaimer"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Stat, STAT_GRID } from "@/components/ui/stat";
+import { Stat, STAT_GRID, pnlAccent } from "@/components/ui/stat";
 import {
   Table,
   TableBody,
@@ -186,11 +186,8 @@ function BacktestResultsView({
         <CardContent className={`${STAT_GRID} p-6`}>
           <Stat
             label="Net P&L"
-            value={
-              <span className={pnlColor(variant?.netPnl ?? 0)}>
-                {formatCurrency(variant?.netPnl ?? 0, { sign: true })}
-              </span>
-            }
+            value={formatCurrency(variant?.netPnl ?? 0, { sign: true })}
+            accent={pnlAccent(variant?.netPnl ?? 0)}
             delta={
               isReplay && baseline
                 ? `actual: ${formatCurrency(baseline.netPnl ?? 0, { sign: true })}`
@@ -225,11 +222,8 @@ function BacktestResultsView({
           />
           <Stat
             label="Max drawdown"
-            value={
-              <span className={(variant?.maxDrawdown ?? 0) > 0 ? "text-loss" : ""}>
-                {formatCurrency(-(variant?.maxDrawdown ?? 0))}
-              </span>
-            }
+            value={formatCurrency(-(variant?.maxDrawdown ?? 0))}
+            accent={(variant?.maxDrawdown ?? 0) > 0 ? "loss" : "neutral"}
             delta={
               isReplay && baseline
                 ? `actual: ${formatCurrency(-(baseline.maxDrawdown ?? 0))}`
