@@ -25,6 +25,19 @@ const accentMap: Record<NonNullable<StatProps["accent"]>, string> = {
   neutral: "text-foreground",
 };
 
+/**
+ * Figure size, stepped down for long figures so a seven- or eight-figure
+ * amount ("-$1,148,148.14") still fits the column STAT_GRID sizes for a
+ * six-figure one. Decided by the printed length, so it is the same on the
+ * server and in the browser.
+ */
+function figureSize(value: React.ReactNode): string {
+  const length = typeof value === "string" || typeof value === "number" ? String(value).length : 0;
+  if (length >= 15) return "text-sm sm:text-lg";
+  if (length >= 13) return "text-base sm:text-xl";
+  return "text-lg sm:text-2xl";
+}
+
 const Stat = React.forwardRef<HTMLDivElement, StatProps>(
   (
     { label, value, delta, hint, accent = "neutral", className, ...props },
@@ -38,8 +51,9 @@ const Stat = React.forwardRef<HTMLDivElement, StatProps>(
         className={cn(
           // Figures stay on one line (a money amount split over two lines
           // reads as two numbers); STAT_GRID leaves room for them. One size
-          // down on phones.
-          "whitespace-nowrap tabular text-lg font-semibold leading-tight sm:text-2xl",
+          // down on phones, and smaller again for very long figures.
+          "whitespace-nowrap tabular font-semibold leading-tight",
+          figureSize(value),
           accentMap[accent]
         )}
       >
