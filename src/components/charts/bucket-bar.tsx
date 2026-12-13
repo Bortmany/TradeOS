@@ -90,7 +90,10 @@ export function BucketBar({ data, height = 240, layout = "horizontal" }: Props) 
           tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
           tickLine={false}
           axisLine={false}
-          interval={0}
+          // Every label where there is room; on a narrow chart (hour labels
+          // on a phone) recharts skips the ones that would run into each other.
+          interval="preserveStartEnd"
+          minTickGap={4}
           tickFormatter={axisLabel}
           angle={data.length > 8 ? -35 : 0}
           textAnchor={data.length > 8 ? "end" : "middle"}

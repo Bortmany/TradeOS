@@ -9,6 +9,16 @@ export interface StatProps extends React.HTMLAttributes<HTMLDivElement> {
   accent?: "profit" | "loss" | "neutral";
 }
 
+/**
+ * The grid every row of Stat figures sits in. A figure never wraps, so each
+ * column is kept wide enough for a six-figure amount ("-$123,456.78") at the
+ * figure's own size: 8.5rem while figures print small on phones, 11rem from
+ * the `sm` width up where they print at text-2xl. Columns are added or dropped
+ * to fit the real width of the card (one column on the narrowest phones).
+ */
+export const STAT_GRID =
+  "grid grid-cols-[repeat(auto-fit,minmax(min(8.5rem,100%),1fr))] gap-x-6 gap-y-5 sm:grid-cols-[repeat(auto-fit,minmax(min(11rem,100%),1fr))]";
+
 const accentMap: Record<NonNullable<StatProps["accent"]>, string> = {
   profit: "text-profit",
   loss: "text-loss",
@@ -26,8 +36,10 @@ const Stat = React.forwardRef<HTMLDivElement, StatProps>(
       </span>
       <span
         className={cn(
-          // One size down on phones so money figures fit a two-up grid.
-          "break-words tabular text-lg font-semibold leading-tight sm:text-2xl",
+          // Figures stay on one line (a money amount split over two lines
+          // reads as two numbers); STAT_GRID leaves room for them. One size
+          // down on phones.
+          "whitespace-nowrap tabular text-lg font-semibold leading-tight sm:text-2xl",
           accentMap[accent]
         )}
       >

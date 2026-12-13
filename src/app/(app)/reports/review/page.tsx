@@ -14,7 +14,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { WeeklyReviewForm } from "@/components/reports/weekly-review-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Stat } from "@/components/ui/stat";
+import { Stat, STAT_GRID } from "@/components/ui/stat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -129,7 +129,7 @@ export default async function WeeklyReviewPage({
             />
           ) : (
             <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+              <div className={STAT_GRID}>
                 <Stat
                   label="Net P&L"
                   value={formatCurrency(m.netPnl, { sign: true })}

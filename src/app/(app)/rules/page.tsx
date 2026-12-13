@@ -269,7 +269,8 @@ function UpgradeLink() {
 function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
   // Phone widths: the rule's words get their own full-width first line (the
   // name wraps instead of being cut to a few letters), then one line with the
-  // type + severity badges and edit/delete, then the pass/fail bar across the
+  // type + severity badges and edit/delete (edit/delete drop to the next line,
+  // right-aligned, when a long type badge leaves no room), then the pass/fail bar across the
   // bottom. From `sm` up the badge group dissolves (`sm:contents`) and the
   // sm:order-* classes put everything back in the original single row.
   const actionsRule = {
@@ -299,7 +300,7 @@ function RuleRow({ bookId, rule }: { bookId: string; rule: RuleWithStats }) {
         </p>
       </div>
 
-      <div className="order-2 flex w-full items-center gap-2 sm:contents">
+      <div className="order-2 flex w-full min-w-0 flex-wrap items-center gap-2 sm:contents">
         <Badge variant="outline" className="shrink-0 sm:order-1">
           {RULE_TYPE_LABELS[rule.type]}
         </Badge>

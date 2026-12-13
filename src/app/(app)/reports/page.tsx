@@ -30,7 +30,7 @@ import {
 import type { TradeRecord } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Stat } from "@/components/ui/stat";
+import { Stat, STAT_GRID } from "@/components/ui/stat";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -102,7 +102,7 @@ export default async function ReportsPage({
         title="Reports"
         description="Print-ready performance & compliance summaries."
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="secondary" className="gap-1.5 print:hidden">
             <Link href="/reports/review">
               <NotebookPen className="h-4 w-4" />
@@ -220,7 +220,8 @@ function ReportBody({
           </Badge>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+          {/* Columns follow the card's real width so money figures stay on one line. */}
+          <div className={STAT_GRID}>
             <Stat
               label="Net P&L"
               value={formatCurrency(m.netPnl, { sign: true })}

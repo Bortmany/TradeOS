@@ -37,7 +37,7 @@ import { SimulatedDisclaimer } from "@/components/backtest/simulated-disclaimer"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Stat } from "@/components/ui/stat";
+import { Stat, STAT_GRID } from "@/components/ui/stat";
 import {
   Table,
   TableBody,
@@ -180,9 +180,10 @@ function BacktestResultsView({
         </Card>
       )}
 
-      {/* Headline metrics */}
+      {/* Headline metrics. Columns follow the card's real width so money
+          figures stay on one line. */}
       <Card>
-        <CardContent className="grid grid-cols-2 gap-6 p-6 sm:grid-cols-3 lg:grid-cols-6">
+        <CardContent className={`${STAT_GRID} p-6`}>
           <Stat
             label="Net P&L"
             value={
