@@ -7,6 +7,7 @@ import { PLAN_DEFINITIONS, withinLimit, getFeatures, effectivePlan } from "@/lib
 import { PageHeader } from "@/components/page-header";
 import { AccountDialog } from "@/components/accounts/account-dialog";
 import { Card, CardContent } from "@/components/ui/card";
+import { figureSize } from "@/components/ui/stat";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -231,7 +232,14 @@ function SummaryStat({
           </p>
           <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
-        <p className={cn("mt-2 whitespace-nowrap text-xl font-semibold tabular sm:text-2xl", valueClass)}>
+        {/* Long figures (a seven-figure P&L) step down a size so they fit the card. */}
+        <p
+          className={cn(
+            "mt-2 whitespace-nowrap font-semibold tabular",
+            figureSize(value, "text-xl sm:text-2xl"),
+            valueClass
+          )}
+        >
           {value}
         </p>
       </CardContent>

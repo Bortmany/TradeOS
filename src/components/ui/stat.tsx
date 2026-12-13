@@ -6,7 +6,7 @@ export interface StatProps extends React.HTMLAttributes<HTMLDivElement> {
   value: React.ReactNode;
   delta?: React.ReactNode;
   hint?: string;
-  accent?: "profit" | "loss" | "neutral";
+  accent?: "profit" | "loss" | "neutral" | "muted";
 }
 
 /**
@@ -23,19 +23,48 @@ const accentMap: Record<NonNullable<StatProps["accent"]>, string> = {
   profit: "text-profit",
   loss: "text-loss",
   neutral: "text-foreground",
+  muted: "text-muted-foreground",
 };
+
+/** A Stat accent for a P&L figure — the same colours as `pnlColor` in utils. */
+export function pnlAccent(value: number): NonNullable<StatProps["accent"]> {
+  if (value > 0) return "profit";
+  if (value < 0) return "loss";
+  return "muted";
+}
+
+/** The size a figure prints at normally: one size down on phones. */
+export const FIGURE_SIZE = "text-lg sm:text-2xl";
 
 /**
  * Figure size, stepped down for long figures so a seven- or eight-figure
- * amount ("-$1,148,148.14") still fits the column STAT_GRID sizes for a
- * six-figure one. Decided by the printed length, so it is the same on the
- * server and in the browser.
+ * amount ("-$1,148,148.14", 14 characters) still fits a column sized for a
+ * six-figure one (12 characters). Decided by the printed length, so it is the
+ * same on the server and in the browser. Up to 12 characters — and anything
+ * that is not plain text or a number — keeps `normal`. Pass a figure's text,
+ * not a wrapped element, or it is never shrunk.
  */
-function figureSize(value: React.ReactNode): string {
+export function figureSize(value: React.ReactNode, normal: string = FIGURE_SIZE): string {
   const length = typeof value === "string" || typeof value === "number" ? String(value).length : 0;
   if (length >= 15) return "text-sm sm:text-lg";
   if (length >= 13) return "text-base sm:text-xl";
-  return "text-lg sm:text-2xl";
+  return normal;
+}
+
+/**
+ * The classes on a Stat's figure. The tight line spacing comes AFTER the size
+ * classes: the class merger treats a font size as also setting line height, so
+ * a line-height class placed before a size would be dropped.
+ */
+export function figureClasses(value: React.ReactNode, accent: NonNullable<StatProps["accent"]> = "neutral"): string {
+  return cn(
+    // Figures stay on one line (a money amount split over two lines reads as
+    // two numbers); STAT_GRID leaves room for them.
+    "whitespace-nowrap tabular font-semibold",
+    figureSize(value),
+    "leading-tight",
+    accentMap[accent]
+  );
 }
 
 const Stat = React.forwardRef<HTMLDivElement, StatProps>(
@@ -47,16 +76,7 @@ const Stat = React.forwardRef<HTMLDivElement, StatProps>(
       <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </span>
-      <span
-        className={cn(
-          // Figures stay on one line (a money amount split over two lines
-          // reads as two numbers); STAT_GRID leaves room for them. One size
-          // down on phones, and smaller again for very long figures.
-          "whitespace-nowrap tabular font-semibold leading-tight",
-          figureSize(value),
-          accentMap[accent]
-        )}
-      >
+      <span className={figureClasses(value, accent)}>
         {value}
       </span>
       {delta != null && (
